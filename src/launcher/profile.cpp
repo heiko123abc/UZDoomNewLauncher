@@ -28,12 +28,13 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSet>
 #include <algorithm>
 #include <miniz.h>
 
 namespace
 {
-	bool copyDirectoryRecursively(const QString& srcPath, const QString& dstPath)
+	bool copyDirectoryRecursively(const QString& srcPath, const QString& dstPath, bool skipRootLogs = false)
 	{
 		const QDir srcDir(srcPath);
 		if (!srcDir.exists())
@@ -45,10 +46,17 @@ namespace
 			QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden);
 		for (const QFileInfo& entry : entries)
 		{
+			if (skipRootLogs)
+			{
+				if (entry.isDir() && entry.fileName().compare(QStringLiteral("logs"), Qt::CaseInsensitive) == 0)
+					continue;
+				if (entry.isFile() && entry.fileName().compare(QStringLiteral("last_launch.log"), Qt::CaseInsensitive) == 0)
+					continue;
+			}
 			const QString target = QDir(dstPath).filePath(entry.fileName());
 			if (entry.isDir())
 			{
-				if (!copyDirectoryRecursively(entry.absoluteFilePath(), target))
+				if (!copyDirectoryRecursively(entry.absoluteFilePath(), target, false))
 					return false;
 			}
 			else
@@ -97,25 +105,32 @@ namespace
 		const QString normOrig = normalizeSlash(original);
 		const QString normOld = oldBase.isEmpty() ? QString() : normalizeSlash(oldBase);
 		const QString normNew = normalizeSlash(newBase);
-		if (!normOld.isEmpty() && normOrig.startsWith(normOld, Qt::CaseInsensitive))
-			return normNew + normOrig.mid(normOld.size());
-
-		const QString leafName = QFileInfo(normNew).fileName();
-		for (const QString& prefix : {QString("/profiles/"), QString("/launcher/")})
+		if (!normOld.isEmpty())
 		{
-			int idx = normOrig.indexOf(prefix, 0, Qt::CaseInsensitive);
-			if (idx >= 0)
+			if (normOrig.compare(normOld, Qt::CaseInsensitive) == 0)
+				return normNew;
+			const QString oldPrefix = normOld.endsWith('/') ? normOld : (normOld + '/');
+			if (normOrig.startsWith(oldPrefix, Qt::CaseInsensitive))
 			{
-				const int nextSlash = normOrig.indexOf('/', idx + prefix.size());
-				if (nextSlash >= 0)
-					return normNew + normOrig.mid(nextSlash);
+				const QString rel = normOrig.mid(oldPrefix.size());
+				return normNew.endsWith('/') ? (normNew + rel) : (normNew + '/' + rel);
 			}
-			if (!leafName.isEmpty())
+			return original;
+		}
+
+		// Fallback only when oldBase could not be inferred: remap a legacy /profiles/<dir>/<rel>
+		// entry only if the corresponding target file/dir actually exists under newBase.
+		const QString profilesToken = QStringLiteral("/profiles/");
+		const int idx = normOrig.indexOf(profilesToken, 0, Qt::CaseInsensitive);
+		if (idx >= 0)
+		{
+			const int nextSlash = normOrig.indexOf('/', idx + profilesToken.size());
+			if (nextSlash >= 0)
 			{
-				const QString leafToken = prefix + leafName + "/";
-				int lidx = normOrig.indexOf(leafToken, 0, Qt::CaseInsensitive);
-				if (lidx >= 0)
-					return normNew + "/" + normOrig.mid(lidx + leafToken.size());
+				const QString rel = normOrig.mid(nextSlash + 1);
+				const QString candidate = normNew.endsWith('/') ? (normNew + rel) : (normNew + '/' + rel);
+				if (QFileInfo::exists(candidate))
+					return candidate;
 			}
 		}
 		return original;
@@ -188,12 +203,21 @@ QStringList Profile::buildLaunchArguments(LaunchTargetMode mode, const std::stri
 		}
 	}
 
+	QSet<QString> disabledSet;
+	for (const auto& dm : disabledMods)
+	{
+		if (!dm.empty())
+			disabledSet.insert(normalizeSlash(qStr(dm)).toLower());
+	}
+
 	for (const auto& m : mods)
 	{
 		if (m.empty())
 			continue;
 		const QString modQ = qStr(m);
 		const QString key = normalizeSlash(modQ).toLower();
+		if (disabledSet.contains(key))
+			continue;
 		if (!seenFiles.contains(key))
 		{
 			appendModArg(args, modQ);
@@ -209,6 +233,7 @@ QStringList Profile::buildLaunchArguments(LaunchTargetMode mode, const std::stri
 		args << "-shotdir" << qStr(screenshotDirPath);
 
 	args << "+set" << "vid_fullscreen" << (fullscreen ? "1" : "0");
+	args << (loadSupportWads ? "-supportwad" : "-nosupportwad");
 	args << "+set" << "i_loadsupportwad" << (loadSupportWads ? "1" : "0");
 	args << "+set" << "r_dynlights" << (enableDynLights ? "1" : "0");
 
@@ -270,64 +295,14 @@ QStringList Profile::buildLaunchArguments(LaunchTargetMode mode, const std::stri
 
 	if (recordDemo && !selectedLaunchDemoRecord.empty())
 	{
-		if (!demoDirPath.empty())
-			QDir().mkpath(qStr(demoDirPath));
 		args << "-record" << resolveRelativeToDir(qStr(selectedLaunchDemoRecord), qStr(demoDirPath));
 	}
 
 	if (difficulty > 0)
 		args << "-skill" << QString::number(difficulty);
-	if (fastMonsters)
-		args << "-fast";
-	if (respawnMonsters)
-		args << "-respawn";
-	if (noMonsters)
-		args << "-nomonsters";
 
 	if (!complevel.empty())
 		args << "-complevel" << qStr(complevel);
-
-	uint32_t effDmflags2 = dmflags2;
-	uint32_t effDmflags3 = dmflags3;
-	if (allowMultiplayerItems)
-		effDmflags2 |= DF2_ALWAYS_SPAWN_MULTI;
-	if (pistolStartAllLevels)
-		effDmflags3 |= DF3_PISTOL_START;
-
-	if (alwaysApplyDMFlags)
-		args << "+set" << "alwaysapplydmflags" << "1";
-	if (dmflags != 0)
-		args << "+set" << "dmflags" << QString::number(dmflags);
-	if (effDmflags2 != 0)
-		args << "+set" << "dmflags2" << QString::number(effDmflags2);
-	if (effDmflags3 != 0)
-		args << "+set" << "dmflags3" << QString::number(effDmflags3);
-
-	const int matchedCompatMode = findMatchingCompatModeId(compatflags, compatflags2);
-	if (matchedCompatMode > 0)
-	{
-		args << "-compatmode" << QString::number(matchedCompatMode);
-	}
-	else if (compatflags == 0 && compatflags2 == 0 && compatLevel > 0)
-	{
-		args << "-compatmode" << QString::number(compatLevel);
-	}
-	else if (compatflags != 0 || compatflags2 != 0)
-	{
-		args << "+set" << "compatflags" << QString::number(compatflags);
-		args << "+set" << "compatflags2" << QString::number(compatflags2);
-	}
-
-	if (!playerName.empty())
-		args << "+set" << "name" << qStr(playerName);
-	if (!playerClass.empty())
-		args << "+playerclass" << qStr(playerClass);
-	if (playerGender > 0 && playerGender <= 3)
-		args << "+set" << "gender" << QString::number(playerGender);
-	std::string effectiveLanguage = wadLanguage;
-	if (effectiveLanguage.empty() || effectiveLanguage == "default")
-		effectiveLanguage = (!launcherLanguage.empty() && launcherLanguage != "default") ? launcherLanguage : "auto";
-	args << "+set" << "language" << qStr(effectiveLanguage);
 
 	if (mode == LaunchTargetMode::Host)
 	{
@@ -349,9 +324,9 @@ QStringList Profile::buildLaunchArguments(LaunchTargetMode mode, const std::stri
 			args << "-deathmatch";
 			break;
 		case 3:
+			args << "-deathmatch";
 			args << "+set" << "teamplay" << "1";
 			args << "+set" << "team" << QString::number(std::clamp(hostTeam, 0, 255));
-			args << "-deathmatch";
 			break;
 		case 4:
 			args << "-altdeath";
@@ -371,6 +346,83 @@ QStringList Profile::buildLaunchArguments(LaunchTargetMode mode, const std::stri
 		}
 		args << "+set" << "team" << QString::number(std::clamp(remoteTeam, 0, 255));
 	}
+
+	uint32_t effDmflags = dmflags;
+	uint32_t effDmflags2 = dmflags2;
+	uint32_t effDmflags3 = dmflags3;
+	if (fastMonsters)
+		effDmflags |= DF_FAST_MONSTERS;
+	if (respawnMonsters)
+		effDmflags |= DF_MONSTERS_RESPAWN;
+	if (noMonsters)
+		effDmflags |= DF_NO_MONSTERS;
+	if (allowMultiplayerItems)
+		effDmflags2 |= DF2_ALWAYS_SPAWN_MULTI;
+	if (pistolStartAllLevels)
+		effDmflags3 |= DF3_PISTOL_START;
+
+	if (alwaysApplyDMFlags)
+	{
+		args << "+set" << "alwaysapplydmflags" << "1";
+		args << "+set" << "dmflags" << QString::number(effDmflags);
+		args << "+set" << "dmflags2" << QString::number(effDmflags2);
+		args << "+set" << "dmflags3" << QString::number(effDmflags3);
+	}
+	else
+	{
+		constexpr uint32_t cliDmMask = DF_FAST_MONSTERS | DF_MONSTERS_RESPAWN | DF_NO_MONSTERS;
+		if ((effDmflags & ~cliDmMask) != 0)
+		{
+			args << "+set" << "dmflags" << QString::number(effDmflags);
+		}
+		else
+		{
+			if ((effDmflags & DF_FAST_MONSTERS) != 0)
+				args << "-fast";
+			if ((effDmflags & DF_MONSTERS_RESPAWN) != 0)
+				args << "-respawn";
+			if ((effDmflags & DF_NO_MONSTERS) != 0)
+				args << "-nomonsters";
+		}
+		if (effDmflags2 != 0)
+			args << "+set" << "dmflags2" << QString::number(effDmflags2);
+		if (effDmflags3 != 0)
+			args << "+set" << "dmflags3" << QString::number(effDmflags3);
+	}
+
+	const int matchedCompatMode = findMatchingCompatModeId(compatflags, compatflags2);
+	if (matchedCompatMode > 0)
+	{
+		args << "-compatmode" << QString::number(matchedCompatMode);
+	}
+	else if (compatflags == 0 && compatflags2 == 0 && compatLevel > 0)
+	{
+		args << "-compatmode" << QString::number(compatLevel);
+	}
+	else if (compatflags != 0 || compatflags2 != 0)
+	{
+		args << "+set" << "compatflags" << QString::number(compatflags);
+		args << "+set" << "compatflags2" << QString::number(compatflags2);
+	}
+	else
+	{
+		args << "-compatmode" << "0";
+	}
+
+	if (!playerName.empty())
+		args << "+set" << "name" << qStr(playerName);
+	if (!playerClass.empty())
+		args << "+playerclass" << qStr(playerClass);
+	if (playerGender == 1)
+		args << "+set" << "gender" << "male";
+	else if (playerGender == 2)
+		args << "+set" << "gender" << "female";
+	else if (playerGender == 3)
+		args << "+set" << "gender" << "neutral";
+	std::string effectiveLanguage = wadLanguage;
+	if (effectiveLanguage.empty() || effectiveLanguage == "default")
+		effectiveLanguage = (!launcherLanguage.empty() && launcherLanguage != "default") ? launcherLanguage : "auto";
+	args << "+set" << "language" << qStr(effectiveLanguage);
 
 	if (!appendAdditionalParameters.empty())
 		args << QProcess::splitCommand(qStr(appendAdditionalParameters));
@@ -404,14 +456,24 @@ LauncherConfig loadLauncherConfig()
 		cfg.language = stdStr(obj["language"].toString());
 	if (obj.contains("theme"))
 		cfg.theme = stdStr(obj["theme"].toString());
-	if (obj.contains("detectOnStartup"))
-		cfg.detectOnStartup = obj["detectOnStartup"].toBool(true);
 	if (obj.contains("hideWhilePlaying"))
 		cfg.hideWhilePlaying = obj["hideWhilePlaying"].toBool(false);
 	if (obj.contains("showReleaseNotes"))
 		cfg.showReleaseNotes = obj["showReleaseNotes"].toBool(true);
+	if (obj.contains("maximized"))
+		cfg.maximized = obj["maximized"].toBool(false);
 	if (obj.contains("lastSelectedRow"))
 		cfg.lastSelectedRow = obj["lastSelectedRow"].toInt(0);
+	if (obj.contains("sortColumn"))
+		cfg.sortColumn = obj["sortColumn"].toInt(-1);
+	if (obj.contains("sortDescending"))
+		cfg.sortDescending = obj["sortDescending"].toBool(false);
+	if (obj.contains("splitterTopSize"))
+		cfg.splitterTopSize = obj["splitterTopSize"].toInt(0);
+	if (obj.contains("splitterBottomSize"))
+		cfg.splitterBottomSize = obj["splitterBottomSize"].toInt(0);
+	if (obj.contains("defaultModsDir"))
+		cfg.defaultModsDir = stdStr(obj["defaultModsDir"].toString());
 	return cfg;
 }
 
@@ -421,10 +483,15 @@ void saveLauncherConfig(const LauncherConfig& cfg)
 	QJsonObject obj;
 	obj["language"] = qStr(cfg.language);
 	obj["theme"] = qStr(cfg.theme);
-	obj["detectOnStartup"] = cfg.detectOnStartup;
 	obj["hideWhilePlaying"] = cfg.hideWhilePlaying;
 	obj["showReleaseNotes"] = cfg.showReleaseNotes;
+	obj["maximized"] = cfg.maximized;
 	obj["lastSelectedRow"] = cfg.lastSelectedRow;
+	obj["sortColumn"] = cfg.sortColumn;
+	obj["sortDescending"] = cfg.sortDescending;
+	obj["splitterTopSize"] = cfg.splitterTopSize;
+	obj["splitterBottomSize"] = cfg.splitterBottomSize;
+	obj["defaultModsDir"] = qStr(cfg.defaultModsDir);
 
 	QFile f(qStr(LauncherConst::CONFIG_FILE));
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
@@ -489,6 +556,7 @@ bool saveProfileToDisk(Profile& profile)
 	obj["lastPlayed"] = qStr(profile.lastPlayed);
 	obj["playtime"] = static_cast<qint64>(profile.playtime);
 	obj["orderIndex"] = profile.orderIndex;
+	obj["favorite"] = profile.favorite;
 	obj["coverImagePath"] = qStr(profile.coverImagePath);
 
 	obj["isIWAD"] = profile.isIWAD;
@@ -498,6 +566,11 @@ bool saveProfileToDisk(Profile& profile)
 	for (const auto& m : profile.mods)
 		modsArr.append(qStr(m));
 	obj["mods"] = modsArr;
+	QJsonArray disabledModsArr;
+	for (const auto& dm : profile.disabledMods)
+		disabledModsArr.append(qStr(dm));
+	obj["disabledMods"] = disabledModsArr;
+	obj["copyModsToProfile"] = profile.copyModsToProfile;
 
 	obj["launchParameters"] = profile.launchParameters;
 	obj["selectedLaunchMap"] = qStr(profile.selectedLaunchMap);
@@ -581,6 +654,7 @@ bool loadProfileFromDisk(const std::string& path, Profile& p)
 	p.lastPlayed = stdStr(obj["lastPlayed"].toString("Never"));
 	p.playtime = static_cast<uint64_t>(std::max<qint64>(0, obj["playtime"].toInteger(0)));
 	p.orderIndex = obj["orderIndex"].toInt(-1);
+	p.favorite = obj["favorite"].toBool(false);
 	p.coverImagePath = stdStr(obj["coverImagePath"].toString());
 
 	p.isIWAD = obj["isIWAD"].toBool(false);
@@ -592,6 +666,13 @@ bool loadProfileFromDisk(const std::string& path, Profile& p)
 		if (v.isString() && !v.toString().isEmpty())
 			p.mods.push_back(stdStr(v.toString()));
 	}
+	const QJsonArray disabledModsArr = obj["disabledMods"].toArray();
+	for (const auto& v : disabledModsArr)
+	{
+		if (v.isString() && !v.toString().isEmpty())
+			p.disabledMods.push_back(stdStr(v.toString()));
+	}
+	p.copyModsToProfile = obj["copyModsToProfile"].toBool(true);
 
 	p.launchParameters = obj["launchParameters"].toInt(0);
 	if (obj["selectedLaunchMap"].isDouble())
@@ -753,6 +834,8 @@ void applyProfilePathMapping(Profile& profile, const std::string& oldBaseDir, co
 
 	for (auto& mod : profile.mods)
 		remapField(mod);
+	for (auto& dmod : profile.disabledMods)
+		remapField(dmod);
 }
 
 bool cloneProfile(const Profile& source, const std::string& newTitle, Profile& outClone)
@@ -765,6 +848,8 @@ bool cloneProfile(const Profile& source, const std::string& newTitle, Profile& o
 	outClone.title = newTitle.empty() ? (source.title + " (Copy)") : newTitle;
 	outClone.filePath.clear();
 	outClone.orderIndex = -1;
+	outClone.lastPlayed = "Never";
+	outClone.playtime = 0;
 
 	const std::string slug = sanitizeFolderName(outClone.title);
 	std::string folderName = slug;
@@ -778,7 +863,7 @@ bool cloneProfile(const Profile& source, const std::string& newTitle, Profile& o
 		folderName = slug + "_" + std::to_string(++suffix);
 	}
 
-	if (!copyDirectoryRecursively(srcFolder, destFolder))
+	if (!copyDirectoryRecursively(srcFolder, destFolder, true))
 		return false;
 
 	QDir destDir(destFolder);
@@ -978,13 +1063,19 @@ bool exportProfileToZip(const Profile& profile, const std::string& destZipPath, 
 		return false;
 	}
 
+	const QString destAbs = normalizeSlash(QFileInfo(qStr(destZipPath)).absoluteFilePath());
 	const QDir baseDir(profFolder);
 	QDirIterator it(profFolder, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
 	bool ok = true;
 	while (it.hasNext())
 	{
 		const QString absFile = it.next();
+		if (normalizeSlash(QFileInfo(absFile).absoluteFilePath()).compare(destAbs, Qt::CaseInsensitive) == 0)
+			continue;
 		QString relPath = baseDir.relativeFilePath(absFile).replace('\\', '/');
+		if (relPath.compare(QStringLiteral("last_launch.log"), Qt::CaseInsensitive) == 0
+			|| relPath.startsWith(QStringLiteral("logs/"), Qt::CaseInsensitive))
+			continue;
 		QFile srcFile(absFile);
 		if (!srcFile.open(QIODevice::ReadOnly)
 			|| !mz_zip_writer_add_read_buf_callback(
@@ -1039,16 +1130,30 @@ bool importProfileFromZip(const std::string& zipPath, Profile& outProfile, std::
 		return false;
 	}
 
-	QString foundMeta;
+	const QString cleanDestRoot = normalizeSlash(QFileInfo(destFolder).absoluteFilePath());
+	QString foundRootProfile;
+	QString foundNestedProfile;
+	QString foundRootJson;
 	for (const QString& outPath : extractedFiles)
 	{
 		const QString lower = outPath.toLower();
-		if (lower.endsWith(".uzdoomprofile") || lower.endsWith(".json"))
+		const QString parentDir = normalizeSlash(QFileInfo(outPath).absolutePath());
+		const bool isAtRoot = (parentDir.compare(cleanDestRoot, Qt::CaseInsensitive) == 0);
+		if (lower.endsWith(".uzdoomprofile"))
 		{
-			foundMeta = outPath;
-			break;
+			if (isAtRoot && foundRootProfile.isEmpty())
+				foundRootProfile = outPath;
+			else if (foundNestedProfile.isEmpty())
+				foundNestedProfile = outPath;
+		}
+		else if (isAtRoot && lower.endsWith(".json") && foundRootJson.isEmpty())
+		{
+			foundRootJson = outPath;
 		}
 	}
+	const QString foundMeta = !foundRootProfile.isEmpty()
+		? foundRootProfile
+		: (!foundNestedProfile.isEmpty() ? foundNestedProfile : foundRootJson);
 
 	if (foundMeta.isEmpty())
 	{
@@ -1064,14 +1169,71 @@ bool importProfileFromZip(const std::string& zipPath, Profile& outProfile, std::
 		return false;
 	}
 
+	QString finalBaseDir = QFileInfo(destFolder).absoluteFilePath();
 	const QString metaParent = QFileInfo(foundMeta).absolutePath();
-	QString oldDir;
-	if (!outProfile.configFilePath.empty())
-		oldDir = QFileInfo(qStr(outProfile.configFilePath)).absolutePath();
-	applyProfilePathMapping(outProfile, stdStr(oldDir), stdStr(metaParent));
+	const QString normMetaParent = normalizeSlash(metaParent);
+	if (normMetaParent.compare(cleanDestRoot, Qt::CaseInsensitive) != 0)
+	{
+		// Hoist nested profile directory to the immediate child folder under PROFILE_DIR so loadAllProfiles() finds it on restart.
+		QString tempHoist = destFolder + QStringLiteral("_hoist");
+		int hoistSuffix = 1;
+		while (QFileInfo::exists(tempHoist))
+			tempHoist = destFolder + QStringLiteral("_hoist_") + QString::number(++hoistSuffix);
+
+		bool movedOut = QDir().rename(metaParent, tempHoist);
+		if (!movedOut)
+			movedOut = copyDirectoryRecursively(metaParent, tempHoist, false);
+
+		if (!movedOut)
+		{
+			QDir(tempHoist).removeRecursively();
+			QDir(destFolder).removeRecursively();
+			errOut = "Failed to flatten nested profile directory inside .uzdp archive.";
+			return false;
+		}
+
+		QDir(destFolder).removeRecursively();
+		if (QDir().rename(tempHoist, destFolder))
+		{
+			finalBaseDir = QFileInfo(destFolder).absoluteFilePath();
+		}
+		else
+		{
+			finalBaseDir = QFileInfo(tempHoist).absoluteFilePath();
+		}
+		outProfile.filePath = stdStr(QDir(finalBaseDir).filePath(QFileInfo(foundMeta).fileName()));
+	}
+
+	auto inferOldProfileDir = [&]() -> QString
+	{
+		auto parentIfNamed = [](const std::string& pathStr, const QString& expectedLeaf) -> QString
+		{
+			if (pathStr.empty())
+				return {};
+			const QString norm = normalizeSlash(qStr(pathStr));
+			const QFileInfo fi(norm);
+			if (!expectedLeaf.isEmpty() && fi.fileName().compare(expectedLeaf, Qt::CaseInsensitive) != 0)
+				return {};
+			return fi.absolutePath();
+		};
+		if (const QString d = parentIfNamed(outProfile.configFilePath, QString()); !d.isEmpty())
+			return d;
+		if (const QString d = parentIfNamed(outProfile.saveDirPath, QStringLiteral("saves")); !d.isEmpty())
+			return d;
+		if (const QString d = parentIfNamed(outProfile.screenshotDirPath, QStringLiteral("screenshots")); !d.isEmpty())
+			return d;
+		if (const QString d = parentIfNamed(outProfile.demoDirPath, QStringLiteral("demos")); !d.isEmpty())
+			return d;
+		if (const QString d = parentIfNamed(outProfile.coverImagePath, QString()); !d.isEmpty())
+			return d;
+		return {};
+	};
+	const QString oldDir = inferOldProfileDir();
+	applyProfilePathMapping(outProfile, stdStr(oldDir), stdStr(finalBaseDir));
 	outProfile.orderIndex = -1;
 	if (!saveProfileToDisk(outProfile))
 	{
+		QDir(finalBaseDir).removeRecursively();
 		errOut = "Failed to save imported profile.";
 		return false;
 	}

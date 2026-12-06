@@ -50,6 +50,8 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QStyle>
+#include <QTextBrowser>
 #include <QThread>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -115,20 +117,52 @@ namespace
 		return ver.major == USHRT_MAX || ver.minor == USHRT_MAX || ver.revision == USHRT_MAX || ver == GetCurrentVersionForUpdater();
 	}
 
+	QWidget* makeUpdaterIconHeader(QDialog* dlg, QStyle::StandardPixmap iconType, const QString& text, bool bold = false)
+	{
+		QWidget* row = new QWidget(dlg);
+		QHBoxLayout* h = new QHBoxLayout(row);
+		h->setContentsMargins(0, 0, 0, 0);
+		h->setSpacing(12);
+
+		QLabel* iconLbl = new QLabel(row);
+		const int iconSize = dlg->style()->pixelMetric(QStyle::PM_MessageBoxIconSize, nullptr, dlg);
+		iconLbl->setPixmap(dlg->style()->standardIcon(iconType, nullptr, dlg).pixmap(iconSize, iconSize));
+		iconLbl->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
+		iconLbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+
+		QLabel* textLbl = new QLabel(text, row);
+		textLbl->setWordWrap(true);
+		textLbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		if (bold)
+		{
+			QFont f = textLbl->font();
+			f.setBold(true);
+			textLbl->setFont(f);
+		}
+
+		h->addWidget(iconLbl, 0, Qt::AlignTop);
+		h->addWidget(textLbl, 1, Qt::AlignVCenter);
+		return row;
+	}
+
 	QString shortenByteSize(uint64_t size)
 	{
 		static const char* const units[4] = {"B", "KB", "MB", "GB"};
 		constexpr int maxStep = 3;
 
+		if (size < 1024)
+			return QString::fromStdString(std::format("{} {}", size, units[0]));
+
+		double val = static_cast<double>(size);
 		int steps = 0;
-		double remainder = 0.0;
-		while (size > 1024 && steps < maxStep)
+		while (val >= 1024.0 && steps < maxStep)
 		{
-			remainder = static_cast<double>(size % 1024);
-			size /= 1024;
+			val /= 1024.0;
 			++steps;
 		}
-		return QString::fromStdString(std::format("{:.3} {}", static_cast<double>(size) + (remainder / 1024.0), units[steps]));
+		if (val >= 100.0)
+			return QString::fromStdString(std::format("{:.1f} {}", val, units[steps]));
+		return QString::fromStdString(std::format("{:.2f} {}", val, units[steps]));
 	}
 
 	QString formatLocalizedWithArgs(const char* key, const char* fallback, const std::string& arg1)
@@ -419,9 +453,25 @@ namespace
 		const std::string downloadName = doc["platforms"][RELEASE_JSON_PLATFORM_NAME].GetString();
 		DEBUG_LOG("%s", downloadName.c_str());
 
+		std::vector<std::string> notes;
+		if (messageStr && *messageStr)
+			notes.emplace_back(messageStr);
+		if (HAS_MEMBER(doc, "notes", String))
+		{
+			const char* extra = doc["notes"].GetString();
+			if (extra && *extra)
+				notes.emplace_back(extra);
+		}
+		else if (HAS_MEMBER(doc, "body", String))
+		{
+			const char* extra = doc["body"].GetString();
+			if (extra && *extra)
+				notes.emplace_back(extra);
+		}
+
 		ok = true;
 		silentFail = false;
-		return UpdaterReleaseInfo{ver, false, {messageStr}, downloadName};
+		return UpdaterReleaseInfo{ver, false, std::move(notes), downloadName};
 
 #undef FAIL_WITH_ERROR
 #undef HAS_MEMBER
@@ -483,8 +533,25 @@ namespace
 		if (!prepareDir(updateDirPath) || !prepareDir(backupDirPath))
 			return false;
 
+		bool replacedUpdaterExe = false;
+		bool hadExistingUpdaterExe = false;
+		const QString rootUpdaterPath = rootDir.filePath("updater.exe");
+		const QString backupUpdaterPath = QDir(backupDirPath).filePath("updater.exe");
+
 		auto cleanupStaging = [&]()
 		{
+			if (replacedUpdaterExe)
+			{
+				if (hadExistingUpdaterExe && QFileInfo::exists(backupUpdaterPath))
+				{
+					QFile::remove(rootUpdaterPath);
+					QFile::copy(backupUpdaterPath, rootUpdaterPath);
+				}
+				else if (!hadExistingUpdaterExe)
+				{
+					QFile::remove(rootUpdaterPath);
+				}
+			}
 			QDir(updateDirPath).removeRecursively();
 			QDir(backupDirPath).removeRecursively();
 		};
@@ -524,6 +591,8 @@ namespace
 					outError = stdStr(formatLocalizedWithArgs("UPDATER_ZIP_ERROR", "Failed to extract zip, error: '{}' while writing file '{}'", "Failed to back up existing file", stdStr(backupDest)));
 					return false;
 				}
+				if (isUpdaterExe)
+					hadExistingUpdaterExe = true;
 			}
 
 			const QString newPath = isUpdaterExe
@@ -545,6 +614,8 @@ namespace
 				outError = stdStr(formatLocalizedWithArgs("UPDATER_ZIP_ERROR", "Failed to extract zip, error: '{}' while writing file '{}'", errStr, stdStr(newPath)));
 				return false;
 			}
+			if (isUpdaterExe)
+				replacedUpdaterExe = true;
 
 			const FileSys::FileData data = zip->Read(i);
 			const qint64 totalBytes = static_cast<qint64>(data.size());
@@ -778,8 +849,11 @@ void LauncherUpdater::cancelPending()
 		checkCancel->store(true, std::memory_order_relaxed);
 	if (checkThread)
 	{
-		checkThread->wait();
+		QThread* t = checkThread.data();
 		checkThread = nullptr;
+		t->disconnect();
+		t->wait();
+		delete t;
 	}
 }
 
@@ -1019,28 +1093,40 @@ LauncherUpdater::FetchOutcome LauncherUpdater::fetchUpdateInfoInteractive(QWidge
 
 void LauncherUpdater::startBackgroundCheck(const VersionInfo& cachedVer, bool wasCached, const VersionInfo& skippedVer, uint64_t curTime)
 {
-	if (checkThread)
+	if (!parentWindow)
 		return;
+	if (checkThread)
+	{
+		if (checkThread->isRunning())
+			return;
+		checkThread->wait();
+		checkThread = nullptr;
+	}
 
 	checkCancel = std::make_shared<std::atomic<bool>>(false);
 	auto cancelFlag = checkCancel;
 	auto destroyedFlag = destroyed;
+	QWidget* targetWindow = parentWindow.data();
 
-	QThread* thread = QThread::create([this, cancelFlag, destroyedFlag, cachedVer, wasCached, skippedVer, curTime]() {
+	QThread* thread = QThread::create([this, targetWindow, cancelFlag, destroyedFlag, cachedVer, wasCached, skippedVer, curTime]() {
 		FetchOutcome outcome = fetchUpdateInfoSync(cancelFlag.get());
 
 		if (destroyedFlag->load(std::memory_order_relaxed) || cancelFlag->load(std::memory_order_relaxed))
 			return;
 
-		QMetaObject::invokeMethod(parentWindow, [this, destroyedFlag, cancelFlag, outcome = std::move(outcome), wasCached, cachedVer, skippedVer, curTime]() {
+		QMetaObject::invokeMethod(targetWindow, [this, destroyedFlag, cancelFlag, outcome = std::move(outcome), wasCached, cachedVer, skippedVer, curTime]() {
 			if (destroyedFlag->load(std::memory_order_relaxed) || cancelFlag->load(std::memory_order_relaxed))
 				return;
-			checkThread = nullptr;
 			handleCheckOutcome(outcome, false, wasCached, cachedVer, skippedVer, curTime, nullptr);
 		}, Qt::QueuedConnection);
 	});
 
 	checkThread = thread;
+	QPointer<QThread> threadGuard(thread);
+	QObject::connect(thread, &QThread::finished, targetWindow, [this, destroyedFlag, threadGuard]() {
+		if (!destroyedFlag->load(std::memory_order_relaxed) && checkThread == threadGuard)
+			checkThread = nullptr;
+	});
 	QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
 	thread->start();
 }
@@ -1063,18 +1149,18 @@ void LauncherUpdater::runOnboardingFlow(QWidget* dialogParent)
 	{
 		if (step == Step::AskAuto)
 		{
-			QDialog dlg(parent, Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
+			QDialog dlg(parent);
 			dlg.setWindowTitle(LStr("UPDATER_TITLE", "Update Checker"));
 			dlg.setModal(true);
-			dlg.setMinimumWidth(460);
+			dlg.setMinimumWidth(380);
 
 			auto* layout = new QVBoxLayout(&dlg);
-			auto* lbl = new QLabel(LStr("UPDATER_ASK_AUTO", "Would you like to automatically check for updates?"), &dlg);
-			lbl->setWordWrap(true);
-			lbl->setAlignment(Qt::AlignCenter);
-			layout->addWidget(lbl);
+			layout->setSpacing(12);
+			layout->addWidget(makeUpdaterIconHeader(&dlg, QStyle::SP_MessageBoxQuestion,
+				LStr("UPDATER_ASK_AUTO", "Would you like to automatically check for updates?")));
 
 			auto* btnRow = new QHBoxLayout();
+			btnRow->addStretch();
 			auto* btnYes = new QPushButton(LStr("TXT_YES", "Yes"), &dlg);
 			auto* btnYesPrompt = new QPushButton(LStr("UPDATER_YES_PROMPT", "Yes, and prompt to install updates"), &dlg);
 			auto* btnNo = new QPushButton(LStr("TXT_NO", "No"), &dlg);
@@ -1088,11 +1174,9 @@ void LauncherUpdater::runOnboardingFlow(QWidget* dialogParent)
 			QObject::connect(btnYesPrompt, &QPushButton::clicked, &dlg, [&]() { choice = 1; dlg.accept(); });
 			QObject::connect(btnNo, &QPushButton::clicked, &dlg, [&]() { choice = 2; dlg.accept(); });
 
-			while (choice < 0)
-			{
-				if (dlg.exec() == QDialog::Rejected && choice < 0)
-					continue;
-			}
+			dlg.exec();
+			if (choice < 0)
+				return;
 
 			if (choice == 2)
 			{
@@ -1111,16 +1195,15 @@ void LauncherUpdater::runOnboardingFlow(QWidget* dialogParent)
 		}
 		else if (step == Step::AskInterval)
 		{
-			QDialog dlg(parent, Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
+			QDialog dlg(parent);
 			dlg.setWindowTitle(LStr("UPDATER_TITLE", "Update Checker"));
 			dlg.setModal(true);
-			dlg.setMinimumWidth(460);
+			dlg.setMinimumWidth(380);
 
 			auto* layout = new QVBoxLayout(&dlg);
-			auto* lbl = new QLabel(LStr("UPDATER_ASK_INTERVAL", "How often would you like to check for updates?"), &dlg);
-			lbl->setWordWrap(true);
-			lbl->setAlignment(Qt::AlignCenter);
-			layout->addWidget(lbl);
+			layout->setSpacing(12);
+			layout->addWidget(makeUpdaterIconHeader(&dlg, QStyle::SP_MessageBoxQuestion,
+				LStr("UPDATER_ASK_INTERVAL", "How often would you like to check for updates?")));
 
 			auto* btnRow = new QHBoxLayout();
 			auto* btnDaily = new QPushButton(LStr("OPTVAL_DAILY", "Daily"), &dlg);
@@ -1140,11 +1223,9 @@ void LauncherUpdater::runOnboardingFlow(QWidget* dialogParent)
 			QObject::connect(btnMonthly, &QPushButton::clicked, &dlg, [&]() { choice = 2; dlg.accept(); });
 			QObject::connect(btnBack, &QPushButton::clicked, &dlg, [&]() { choice = 3; dlg.accept(); });
 
-			while (choice < 0)
-			{
-				if (dlg.exec() == QDialog::Rejected && choice < 0)
-					continue;
-			}
+			dlg.exec();
+			if (choice < 0)
+				return;
 
 			if (choice == 3)
 			{
@@ -1188,16 +1269,15 @@ void LauncherUpdater::openFailedUpdateMenu(const std::string& err, bool checker,
 	const char* titleFallback = checker ? "Checking for Update Failed" : "Update Failed";
 	const QString title = LStr(titleKey, titleFallback);
 
-	QDialog dlg(parent, Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
+	QDialog dlg(parent);
 	dlg.setWindowTitle(title);
 	dlg.setModal(true);
-	dlg.setMinimumWidth(460);
+	dlg.setMinimumWidth(380);
 
 	auto* layout = new QVBoxLayout(&dlg);
-	auto* lbl = new QLabel(QString("%1\n%2").arg(title).arg(qStr(err)), &dlg);
-	lbl->setWordWrap(true);
-	lbl->setAlignment(Qt::AlignCenter);
-	layout->addWidget(lbl);
+	layout->setSpacing(12);
+	const QString detailMsg = err.empty() ? title : QString("%1\n\n%2").arg(title).arg(qStr(err));
+	layout->addWidget(makeUpdaterIconHeader(&dlg, QStyle::SP_MessageBoxWarning, detailMsg));
 
 	auto* btnRow = new QHBoxLayout();
 	auto* btnDismiss = new QPushButton(LStr("TXT_DISMISS", "Dismiss"), &dlg);
@@ -1207,15 +1287,11 @@ void LauncherUpdater::openFailedUpdateMenu(const std::string& err, bool checker,
 	btnRow->addWidget(btnDisable);
 	layout->addLayout(btnRow);
 
-	int action = -1;
+	int action = 0;
 	QObject::connect(btnDismiss, &QPushButton::clicked, &dlg, [&]() { action = 0; dlg.accept(); });
 	QObject::connect(btnDisable, &QPushButton::clicked, &dlg, [&]() { action = 1; dlg.accept(); });
 
-	while (action < 0)
-	{
-		if (dlg.exec() == QDialog::Rejected && action < 0)
-			continue;
-	}
+	dlg.exec();
 
 	if (action == 1)
 	{
@@ -1234,20 +1310,34 @@ void LauncherUpdater::openReleaseNotesDialog(QWidget* dialogParent) const
 	QDialog dlg(dialogParent);
 	dlg.setWindowTitle(LStr("PICKER_TAB_RELEASE", "Release Notes"));
 	dlg.setModal(true);
-	dlg.resize(520, 360);
+	dlg.resize(560, 400);
 
 	auto* layout = new QVBoxLayout(&dlg);
-	auto* view = new QPlainTextEdit(&dlg);
-	view->setReadOnly(true);
+	auto* view = new QTextBrowser(&dlg);
+	view->setOpenExternalLinks(true);
 
-	QString notes;
+	const QString versionStr = QString::fromUtf8(FString(currentUpdate->version).GetChars());
+	QString notesText;
 	for (size_t i = 0; i < currentUpdate->releaseNotes.size(); ++i)
 	{
 		if (i > 0)
-			notes += '\n';
-		notes += qStr(currentUpdate->releaseNotes[i]);
+			notesText += "\n\n";
+		notesText += qStr(currentUpdate->releaseNotes[i]).trimmed();
 	}
-	view->setPlainText(notes);
+
+	QString md = QString("# %1 %2\n\n").arg(GAMENAME).arg(versionStr);
+	if (!notesText.isEmpty())
+		md += notesText + "\n\n";
+	else
+		md += LStr("NOTES_EMPTY", "No description provided.") + "\n\n";
+
+	const QString releaseUrl = QString("https://github.com/UZDoom/UZDoom/releases/tag/%1").arg(versionStr);
+	md += "---\n\n";
+	md += QString("**GitHub Release Page:** [%1](%1)\n\n").arg(releaseUrl);
+	if (currentUpdate->releaseNotes.size() <= 1 && notesText.length() < 120)
+		md += "*Note: The update manifest only carries the short release commit summary; open the GitHub link above for the full changelog.*";
+
+	view->setMarkdown(md);
 	layout->addWidget(view, 1);
 
 	auto* btnRow = new QHBoxLayout();
@@ -1317,20 +1407,22 @@ void LauncherUpdater::openUpdateMenu(bool isAutoUpdate, QWidget* dialogParent)
 		? LStr("UPDATER_UPDATE_AVAILABLE", "New Update Available")
 		: LStr("TXT_UPDATE", "Update"));
 	dlg.setModal(true);
-	dlg.setMinimumWidth(460);
+	dlg.setMinimumWidth(360);
 
 	auto* layout = new QVBoxLayout(&dlg);
-	const QString versionLabel = QString("%1 %2")
+	layout->setSpacing(12);
+	const QString versionLabel = QString("%1 %2 %3")
 		.arg(GAMENAME)
-		.arg(QString::fromUtf8(FString(currentUpdate->version).GetChars()));
-	auto* lbl = new QLabel(versionLabel, &dlg);
-	lbl->setAlignment(Qt::AlignCenter);
-	layout->addWidget(lbl);
+		.arg(QString::fromUtf8(FString(currentUpdate->version).GetChars()))
+		.arg("is available.");
+	layout->addWidget(makeUpdaterIconHeader(&dlg, QStyle::SP_MessageBoxInformation, versionLabel, true));
 
 	auto* btnRow = new QHBoxLayout();
 	auto* btnNotes = new QPushButton(LStr("PICKER_SHOWNOTES", "Show Release Notes"), &dlg);
 	auto* btnUpdate = new QPushButton(LStr("TXT_UPDATE", "Update"), &dlg);
 	btnUpdate->setProperty("launcherRole", "primary");
+	if (!isAutoUpdate)
+		btnRow->addStretch();
 	btnRow->addWidget(btnNotes);
 	btnRow->addWidget(btnUpdate);
 
@@ -1404,10 +1496,14 @@ void LauncherUpdater::onDismissBannerClicked()
 	QDialog dlg(parentWindow.data());
 	dlg.setWindowTitle(LStr("UPDATER_DISMISS_UPDATE", "Dismiss Update?"));
 	dlg.setModal(true);
-	dlg.setMinimumWidth(420);
+	dlg.setMinimumWidth(360);
 
 	auto* layout = new QVBoxLayout(&dlg);
+	layout->setSpacing(12);
+	layout->addWidget(makeUpdaterIconHeader(&dlg, QStyle::SP_MessageBoxQuestion,
+		LStr("UPDATER_DISMISS_UPDATE", "Dismiss Update?")));
 	auto* btnRow = new QHBoxLayout();
+	btnRow->addStretch();
 	auto* btnDismiss = new QPushButton(LStr("TXT_DISMISS", "Dismiss"), &dlg);
 	auto* btnSkip = new QPushButton(LStr("UPDATER_UPDATE_SKIP", "Skip Update"), &dlg);
 	auto* btnDisable = new QPushButton(LStr("UPDATER_DISABLE", "Disable Update Checker"), &dlg);
@@ -1555,16 +1651,15 @@ void LauncherUpdater::startUpdate(QWidget* dialogParent)
 		return;
 	}
 
-	QDialog doneDlg(parent, Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
+	QDialog doneDlg(parent);
 	doneDlg.setWindowTitle(LStr("TXT_UPDATED", "Updated"));
 	doneDlg.setModal(true);
-	doneDlg.setMinimumWidth(420);
+	doneDlg.setMinimumWidth(360);
 
 	auto* doneLayout = new QVBoxLayout(&doneDlg);
-	auto* doneLbl = new QLabel(LStr("UPDATER_SUCCESS", "Update was successful, the launcher will now restart."), &doneDlg);
-	doneLbl->setWordWrap(true);
-	doneLbl->setAlignment(Qt::AlignCenter);
-	doneLayout->addWidget(doneLbl);
+	doneLayout->setSpacing(12);
+	doneLayout->addWidget(makeUpdaterIconHeader(&doneDlg, QStyle::SP_MessageBoxInformation,
+		LStr("UPDATER_SUCCESS", "Update was successful, the launcher will now restart.")));
 
 	auto* doneBtnRow = new QHBoxLayout();
 	doneBtnRow->addStretch();
@@ -1574,17 +1669,8 @@ void LauncherUpdater::startUpdate(QWidget* dialogParent)
 	doneBtnRow->addStretch();
 	doneLayout->addLayout(doneBtnRow);
 
-	bool confirmed = false;
-	QObject::connect(btnConfirm, &QPushButton::clicked, &doneDlg, [&]() {
-		confirmed = true;
-		doneDlg.accept();
-	});
-
-	while (!confirmed)
-	{
-		if (doneDlg.exec() == QDialog::Rejected && !confirmed)
-			continue;
-	}
+	QObject::connect(btnConfirm, &QPushButton::clicked, &doneDlg, &QDialog::accept);
+	doneDlg.exec();
 
 	std::string launchErr;
 	if (!launchWindowsUpdaterAndRestart(launchErr))

@@ -27,6 +27,7 @@
 
 class QAction;
 class QActionGroup;
+class QComboBox;
 class QDragEnterEvent;
 class QDropEvent;
 class QCloseEvent;
@@ -35,6 +36,7 @@ class QLineEdit;
 class QMenu;
 class QProcess;
 class QPushButton;
+class QSplitter;
 class QTableWidget;
 class QTextEdit;
 class QThread;
@@ -69,27 +71,29 @@ private slots:
 
 	void onAddGameFiles();
 	void onCreateBlankProfile();
-	void onImportProfileArchive();
-	void onAutoDetectIWADs();
 	void onRefreshProfiles();
 	void onOpenLauncherFolder();
 	void onOpenExecFolder();
 	void onOpenSelectedProfileFolder();
+	void onToggleSelectedFavorite();
 	void onCloneSelectedProfile();
 	void onExportSelectedProfile();
 	void onDeleteSelectedProfile();
 
 	void onAboutClicked();
 	void onFilterTextChanged(const QString& text);
+	void onFilterCategoryChanged(int index);
+	void onHeaderSectionClicked(int logicalIndex);
+	void onTableCellClicked(int row, int column);
 	void onSelectionChanged();
 	void onTableContextMenu(const QPoint& pos);
 
 	void onLanguageTriggered(QAction* action);
 	void onThemeTriggered(QAction* action);
-	void onToggleDetectStartup(bool checked);
+	void onSetDefaultModsDir();
+	void onClearDefaultModsDir();
 	void onToggleHideWhilePlaying(bool checked);
 #ifdef HAS_UPDATER
-	void onCheckUpdatesClicked();
 	void onUpdaterModeTriggered(QAction* action);
 	void onUpdaterIntervalTriggered(QAction* action);
 #endif
@@ -98,6 +102,7 @@ private:
 	void buildUi();
 	void rebuildMenus();
 	void retranslateUi();
+	void updateDefaultModsMenuState();
 #ifdef HAS_UPDATER
 	void updateUpdaterMenuState();
 #endif
@@ -107,6 +112,11 @@ private:
 	void updateCoverPixmapScale();
 	void updateButtonStates();
 	void applyFilter();
+	void syncSortIndicator();
+	std::vector<int> buildDisplayOrder() const;
+	int profileIndexForTableRow(int tableRow) const;
+	int tableRowForProfileIndex(int profileIdx) const;
+	bool canMoveSelectedBy(int delta) const;
 
 	int selectedProfileIndex() const;
 	void selectProfileIndex(int profileIdx);
@@ -114,6 +124,8 @@ private:
 	void handleImportedFiles(const QStringList& localPaths);
 	void openSettingsForIndex(int profileIdx);
 	void launchProfile(LaunchTargetMode mode);
+	void recordRunningSessionPlaytime();
+	void appendLaunchLogFooter(const QString& footerLine);
 	void setRunningState(bool running, const QString& title = {});
 	void startIWadAutoDetect(bool interactive);
 	void onIWadScanFinished(const std::vector<DiscoveredIWadCandidate>& candidates);
@@ -122,6 +134,7 @@ private:
 	std::vector<Profile> profiles;
 	bool showUpcomingReleaseNotes = false;
 
+	QComboBox* filterCategoryCombo = nullptr;
 	QLineEdit* searchEdit = nullptr;
 
 	QMenu* addMenu = nullptr;
@@ -134,23 +147,21 @@ private:
 
 	QAction* actAddFile = nullptr;
 	QAction* actCreateBlank = nullptr;
-	QAction* actImportZip = nullptr;
-	QAction* actAutoDetect = nullptr;
-	QAction* actRefresh = nullptr;
 	QAction* actOpenLauncherDir = nullptr;
 	QAction* actOpenExecDir = nullptr;
 	QAction* actQuit = nullptr;
-	QAction* actDetectStartup = nullptr;
 	QAction* actHideWhilePlaying = nullptr;
+	QAction* actSetDefaultModsDir = nullptr;
+	QAction* actClearDefaultModsDir = nullptr;
 #ifdef HAS_UPDATER
 	std::unique_ptr<LauncherUpdater> updater;
 	QMenu* updaterModeMenu = nullptr;
 	QMenu* updaterIntervalMenu = nullptr;
 	QActionGroup* updaterModeGroup = nullptr;
 	QActionGroup* updaterIntervalGroup = nullptr;
-	QAction* actCheckUpdates = nullptr;
 #endif
 
+	QSplitter* verticalSplitter = nullptr;
 	QTableWidget* table = nullptr;
 	QPushButton* btnPlay = nullptr;
 	QPushButton* btnJoin = nullptr;
@@ -158,6 +169,7 @@ private:
 	QPushButton* btnSettings = nullptr;
 	QPushButton* btnMoveUp = nullptr;
 	QPushButton* btnMoveDown = nullptr;
+	QPushButton* btnRefresh = nullptr;
 
 	QLabel* coverLabel = nullptr;
 	QTextEdit* descView = nullptr;
@@ -170,8 +182,10 @@ private:
 
 	QProcess* gameProcess = nullptr;
 	int runningProfileIndex = -1;
+	QString activeLogFilePath;
 	QElapsedTimer playTimer;
 	bool wasHiddenForLaunch = false;
+	bool wasMaximizedBeforeHide = false;
 
 	QPointer<QThread> detectThread;
 	bool detectInteractive = false;

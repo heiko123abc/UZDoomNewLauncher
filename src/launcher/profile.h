@@ -38,12 +38,15 @@ struct Profile
 	std::string lastPlayed = "Never";
 	uint64_t playtime = 0;
 	int orderIndex = -1;
+	bool favorite = false;
 	std::string coverImagePath;
 
 	bool isIWAD = false;
 	std::string iwadPath;
 	std::string pwadPath;
 	std::vector<std::string> mods;
+	std::vector<std::string> disabledMods;
+	bool copyModsToProfile = true;
 
 	int launchParameters = 0;
 	std::string selectedLaunchMap;
@@ -102,6 +105,8 @@ struct Profile
 
 	std::string filePath;
 
+	bool operator==(const Profile&) const = default;
+
 	QStringList buildLaunchArguments(LaunchTargetMode mode, const std::string& launcherLanguage = {}) const;
 	std::string giveLaunchCommand(LaunchTargetMode mode, const std::string& launcherLanguage = {}) const;
 };
@@ -110,10 +115,15 @@ struct LauncherConfig
 {
 	std::string language = "auto";
 	std::string theme = "auto";
-	bool detectOnStartup = true;
 	bool hideWhilePlaying = false;
 	bool showReleaseNotes = true;
+	bool maximized = false;
 	int lastSelectedRow = 0;
+	int sortColumn = -1;
+	bool sortDescending = false;
+	int splitterTopSize = 0;
+	int splitterBottomSize = 0;
+	std::string defaultModsDir;
 };
 
 QString formatPlaytime(uint64_t minutes);

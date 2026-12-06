@@ -19,6 +19,7 @@
 #include "launcherMainWindow.h"
 #include "loader.h"
 #include "profile.h"
+#include "theme.h"
 
 #ifdef HAS_UPDATER
 #include "curl_loader.h"
@@ -39,6 +40,10 @@
 #include <memory>
 #include <vector>
 
+#ifdef __APPLE__
+extern void I_CocoaSetQtQuitCallback(void (*cb)());
+#endif
+
 namespace
 {
 	std::string engineThemeIdToName(int themeId)
@@ -52,17 +57,9 @@ namespace
 
 	int themeNameToEngineThemeId(const std::string& themeName)
 	{
-		switch (parseThemeName(themeName))
-		{
-		case LauncherTheme::Light:
-			return 2;
-		case LauncherTheme::Dark:
-		case LauncherTheme::HighContrast:
-			return 1;
-		case LauncherTheme::Auto:
-		default:
+		if (isAutoLauncherTheme(themeName))
 			return 0;
-		}
+		return isDarkLauncherTheme(themeName) ? 1 : 2;
 	}
 }
 
@@ -77,11 +74,13 @@ bool Starter::ExecModal(FStartupSelectionInfo& info)
 	const QString appDataRoot = QDir::cleanPath(QString::fromUtf8(M_GetAppDataPath(true).GetChars()));
 	const QString launcherRoot = QDir(appDataRoot).filePath("launcher");
 	const QString profilesRoot = QDir(launcherRoot).filePath("profiles");
+	const QString themesRoot = QDir(launcherRoot).filePath("themes");
 	QDir().mkpath(launcherRoot);
 	QDir().mkpath(profilesRoot);
 
 	LauncherConst::ROOT_DIR = QDir::cleanPath(launcherRoot).toStdString();
 	LauncherConst::PROFILE_DIR = QDir::cleanPath(profilesRoot).toStdString();
+	LauncherConst::THEMES_DIR = QDir::cleanPath(themesRoot).toStdString();
 	LauncherConst::CONFIG_FILE = QDir(launcherRoot).filePath("config.json").toStdString();
 	LauncherConst::EXEC_DIR = QDir::cleanPath(QCoreApplication::applicationDirPath()).toStdString();
 
@@ -107,7 +106,12 @@ bool Starter::ExecModal(FStartupSelectionInfo& info)
 		cfg.theme = engineThemeIdToName(info.DefaultPreferredTheme);
 		cfg.showReleaseNotes = info.notifyNewRelease;
 		cfg.maximized = info.LauncherMaximized;
+		cfg.dontAskAgain = !info.DefaultQueryIWAD;
 		saveLauncherConfig(cfg);
+	}
+	else
+	{
+		cfg.dontAskAgain = !info.DefaultQueryIWAD;
 	}
 
 	if (!cfg.language.empty())
@@ -119,7 +123,8 @@ bool Starter::ExecModal(FStartupSelectionInfo& info)
 
 	{
 		const bool showUpcoming = (info.displayRelease >= 3);
-		LauncherMainWindow mainWin(cfg, std::move(profiles), showUpcoming);
+		const std::string prideStr = (info.prideColors != NAME_None) ? std::string(info.prideColors.GetChars()) : std::string();
+		LauncherMainWindow mainWin(cfg, std::move(profiles), showUpcoming, prideStr, info.prideMix);
 		if (info.LauncherWidth >= 780 && info.LauncherHeight >= 520)
 			mainWin.resize(static_cast<int>(info.LauncherWidth), static_cast<int>(info.LauncherHeight));
 
@@ -147,11 +152,18 @@ bool Starter::ExecModal(FStartupSelectionInfo& info)
 
 		const bool prevQuitOnClose = QApplication::quitOnLastWindowClosed();
 		QApplication::setQuitOnLastWindowClosed(true);
+#ifdef __APPLE__
+		I_CocoaSetQtQuitCallback([]() { QApplication::closeAllWindows(); });
+#endif
 		app->exec();
+#ifdef __APPLE__
+		I_CocoaSetQtQuitCallback(nullptr);
+#endif
 		QApplication::setQuitOnLastWindowClosed(prevQuitOnClose);
 
 		const LauncherConfig& finalCfg = mainWin.config();
 		info.notifyNewRelease = finalCfg.showReleaseNotes;
+		info.DefaultQueryIWAD = !finalCfg.dontAskAgain;
 		info.DefaultLanguage = finalCfg.language.c_str();
 		info.DefaultPreferredTheme = themeNameToEngineThemeId(finalCfg.theme);
 		const QRect normalGeom = mainWin.isMaximized() ? mainWin.normalGeometry() : mainWin.geometry();

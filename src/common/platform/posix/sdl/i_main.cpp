@@ -26,6 +26,7 @@
 
 #include <SDL2/SDL.h>
 #include <csignal>
+#include <cstdio>
 #include <fcntl.h>
 #include <locale.h>
 #include <new>
@@ -180,6 +181,11 @@ void I_StartupJoysticks();
 
 int main (int argc, char **argv)
 {
+	if (!isatty(STDOUT_FILENO))
+	{
+		setvbuf(stdout, nullptr, _IOLBF, 0);
+	}
+
 #if !defined (__APPLE__)
 	{
 		int s[4] = { SIGSEGV, SIGILL, SIGFPE, SIGBUS };

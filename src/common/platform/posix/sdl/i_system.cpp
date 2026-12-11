@@ -27,6 +27,8 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <fnmatch.h>
+#include <fstream>
+#include <iterator>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,7 +119,9 @@ void Unix_I_FatalError(const char* errortext)
 		Printf("%s", CVMAbortException::stacktrace.GetChars());
 	}
 
-	if (!batchrun)
+	const char* sessionDir = getenv("UZDOOM_SESSION_LOG_DIR");
+	const bool supervisedByLauncher = (sessionDir && sessionDir[0]);
+	if (!batchrun && !supervisedByLauncher)
 	{
 		size_t totalsize = 0;
 		for (const FString& line : g_AllPrintOutput)
@@ -130,13 +134,26 @@ void Unix_I_FatalError(const char* errortext)
 
 		g_QueueRestart = ErrorWindow::ExecModal(errortext, alltext);
 	}
-	else
+	else if (errortext && errortext[0])
 	{
-		printf("\n%s\n", errortext);
+		printf("\nExecution could not continue.\n%s\n", errortext);
+		fflush(stdout);
 	}
 }
 #endif
 
+
+extern "C" void I_ShowCrashReportWindow(const char* summary, const char* reportPath, const char* localInfo)
+{
+	std::string report;
+	if (reportPath && reportPath[0])
+	{
+		std::ifstream in(reportPath, std::ios::binary);
+		if (in) report.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+	}
+	std::string local = (localInfo && localInfo[0]) ? std::string(localInfo) : std::string();
+	ErrorWindow::ExecModal((summary && summary[0]) ? summary : "Fatal crash", {}, {}, report, local);
+}
 
 void I_ShowFatalError(const char *message)
 {
@@ -300,6 +317,7 @@ void I_PrintStr(const char *cp)
 	if (StartWindow) CleanProgressBar();
 	fputs(printData.GetChars(),stdout);
 	if (terminal) fputs("\033[0m",stdout);
+	fflush(stdout);
 	if (StartWindow) RedrawProgressBar(ProgressBarCurPos,ProgressBarMaxPos);
 }
 

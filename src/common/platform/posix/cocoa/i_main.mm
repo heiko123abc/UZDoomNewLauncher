@@ -47,7 +47,6 @@
 #include "m_argv.h"
 #include "printf.h"
 #include "s_music.h"
-#include "st_console.h"
 #include "version.h"
 #include "zstring.h"
 
@@ -85,6 +84,7 @@ void I_CocoaSetQtQuitCallback(void (*cb)())
 void Mac_I_FatalError(const char* const message)
 {
 	extern void I_NetDone();
+	extern std::string Mac_GetConsoleLog();
 	I_NetDone();
 	I_SetMainWindowVisible(false);
 	S_StopMusic(true);
@@ -100,7 +100,17 @@ void Mac_I_FatalError(const char* const message)
 		return;
 	}
 
-	FConsoleWindow::GetInstance().ShowFatalError(message);
+	if (!batchrun)
+	{
+		I_CocoaSetQtModalActive(true);
+		ErrorWindow::ExecModal(message ? message : "", Mac_GetConsoleLog());
+		I_CocoaSetQtModalActive(false);
+	}
+	else if (message && message[0])
+	{
+		fprintf(stderr, "\nExecution could not continue.\n%s\n", message);
+		fflush(stderr);
+	}
 }
 
 
@@ -276,9 +286,7 @@ int DoMain(int argc, char** argv)
 	}
 	progdir += "/";
 
-	auto ret = GameMain();
-	FConsoleWindow::DeleteInstance();
-	return ret;
+	return GameMain();
 }
 
 } // unnamed namespace
@@ -369,8 +377,6 @@ extern bool AppActive;
 											repeats:YES];
 	[[NSRunLoop currentRunLoop] addTimer:timer
 								 forMode:NSDefaultRunLoopMode];
-
-	FConsoleWindow::CreateInstance();
 
 	const size_t argc = s_argv.Size();
 	TArray<char*> argv(argc + 1, true);

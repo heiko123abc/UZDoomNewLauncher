@@ -22,6 +22,7 @@
 */
 
 #include <fnmatch.h>
+#include <string>
 #include <sys/sysctl.h>
 
 #include "c_cvars.h"
@@ -29,8 +30,9 @@
 #include "i_interface.h"
 #include "i_system.h"
 #include "printf.h"
-#include "st_console.h"
+#include "tarray.h"
 #include "v_text.h"
+#include "zstring.h"
 
 CVAR(String, queryiwad_key, "", CVAR_GLOBALCONFIG | CVAR_ARCHIVE); // Currently unimplemented.
 
@@ -54,14 +56,28 @@ void CalculateCPUSpeed()
 	}
 }
 
+static TArray<FString> g_AllPrintOutput;
+
+std::string Mac_GetConsoleLog()
+{
+	size_t totalsize = 0;
+	for (const FString& line : g_AllPrintOutput)
+		totalsize += line.Len();
+
+	std::string alltext;
+	alltext.reserve(totalsize);
+	for (const FString& line : g_AllPrintOutput)
+		alltext.append(line.GetChars(), line.Len());
+	return alltext;
+}
+
 void I_SetIWADInfo()
 {
-	FConsoleWindow::GetInstance().SetTitleText();
 }
 
 void I_PrintStr(const char *const message)
 {
-	FConsoleWindow::GetInstance().AddText(message);
+	g_AllPrintOutput.Push(message);
 
 	// Strip out any color escape sequences before writing to output
 	char *const copy = new char[strlen(message) + 1];

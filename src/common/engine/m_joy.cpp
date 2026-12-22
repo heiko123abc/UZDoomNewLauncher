@@ -52,10 +52,6 @@
 
 // EXTERNAL DATA DECLARATIONS ----------------------------------------------
 
-EXTERN_CVAR(Bool, joy_ps2raw)
-EXTERN_CVAR(Bool, joy_dinput)
-EXTERN_CVAR(Bool, joy_xinput)
-
 extern const float JOYDEADZONE_DEFAULT = 0.1f; // reduced from 0.25
 
 extern const float JOYSENSITIVITY_DEFAULT = 1.0f;
@@ -79,11 +75,6 @@ extern const CubicBezier JOYCURVE[NUM_JOYCURVE] = {
 
 CUSTOM_CVARD(Bool, use_joystick, true, CVAR_ARCHIVE|CVAR_GLOBALCONFIG|CVAR_NOINITCALL, "enables input from the joystick if it is present")
 {
-#ifdef _WIN32
-	joy_ps2raw->Callback();
-	joy_dinput->Callback();
-	joy_xinput->Callback();
-#endif
 }
 
 FARG(nojoy, "Configuration", "Disables joystick support.", "",

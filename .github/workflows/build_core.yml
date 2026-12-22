@@ -245,7 +245,7 @@ jobs:
         echo ::endgroup::
 
     - name: Setup SDL
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' || (runner.os == 'Windows' && !contains(inputs.name, 'MSYS2'))
       id: sdl
       uses: libsdl-org/setup-sdl@main
       with:
@@ -337,6 +337,7 @@ jobs:
       working-directory: build
       env:
         NAME: ${{ steps.package.outputs.name }}
+        SDL_PREFIX: ${{ steps.sdl.outputs.prefix }}
       run: |
         mkdir staging
         rm -rf soundfonts fm_banks
@@ -353,6 +354,10 @@ jobs:
         unzip_to_staging oalsoft.zip 'bin/Win64/soft_oal.dll$'
         unzip_to_staging sndfile.zip 'bin/sndfile.dll$'
         unzip_to_staging libcurl.zip 'bin/libcurl.*.dll$'
+
+        if [[ -n "$SDL_PREFIX" ]] && [[ -f "$SDL_PREFIX/bin/SDL3.dll" ]]; then
+          cp -f "$SDL_PREFIX/bin/SDL3.dll" staging/
+        fi
 
         cd staging
 

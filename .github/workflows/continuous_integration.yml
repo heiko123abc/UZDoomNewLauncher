@@ -388,6 +388,7 @@ jobs:
               unzip:p
               gcc:p
               git:p
+              sdl3:p
 
           - name: Windows Clang-CL
             os: windows-latest

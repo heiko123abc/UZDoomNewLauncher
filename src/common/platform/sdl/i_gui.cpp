@@ -75,7 +75,7 @@ bool I_SetCursor(FGameTexture *cursorpic)
 	{
 		if (cursor)
 		{
-			SDL_SetCursor (NULL);
+			SDL_SetCursor (SDL_GetDefaultCursor());
 			SDL_DestroyCursor (cursor);
 			cursor = NULL;
 		}

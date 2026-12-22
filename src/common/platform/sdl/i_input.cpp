@@ -48,6 +48,8 @@ bool GUICapture;
 static bool NativeMouse = true;
 
 CVAR (Bool, use_mouse, true, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
+CVAR (Bool, k_allowfullscreentoggle, true, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
+CVAR (Bool, k_mergekeys, true, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
 CUSTOM_CVARD (Int, joykey_stop_conflict, -1, CVAR_ARCHIVE|CVAR_GLOBALCONFIG,
 	"Detect joypad/keyboard conflicts, dropping events as needed. "
 	"Useful for handheld PCs such as the SteamDeck. "
@@ -59,6 +61,7 @@ CUSTOM_CVARD (Int, joykey_stop_conflict, -1, CVAR_ARCHIVE|CVAR_GLOBALCONFIG,
 }
 
 extern int WaitingForKey;
+extern bool ToggleFullscreen;
 
 static const SDL_Keycode DIKToKeySym[256] =
 {
@@ -205,9 +208,6 @@ static TMap<SDL_Keycode, uint8_t> InitKeySymMap ()
 		KeySymToDIK[DIKToKeySym[i]] = i;
 	}
 	KeySymToDIK[0] = 0;
-	KeySymToDIK[SDLK_RSHIFT] = DIK_LSHIFT;
-	KeySymToDIK[SDLK_RCTRL] = DIK_LCONTROL;
-	KeySymToDIK[SDLK_RALT] = DIK_LMENU;
 	// Depending on your Linux flavor, you may get SDLK_PRINT or SDLK_SYSREQ
 	KeySymToDIK[SDLK_PRINTSCREEN] = DIK_SYSRQ;
 
@@ -223,6 +223,8 @@ static TMap<SDL_Scancode, uint8_t> InitKeyScanMap ()
 	{
 		KeyScanToDIK[DIKToKeyScan[i]] = i;
 	}
+	KeyScanToDIK[SDL_SCANCODE_UNKNOWN] = 0;
+	KeyScanToDIK[SDL_SCANCODE_PRINTSCREEN] = DIK_SYSRQ;
 
 	return KeyScanToDIK;
 }
@@ -230,6 +232,34 @@ static const TMap<SDL_Scancode, uint8_t> KeyScanToDIK(InitKeyScanMap());
 
 extern SDL_Window *I_GetSDLWindow();
 extern void ProcessSDLWindowEvent(const SDL_WindowEvent &);
+#ifdef _WIN32
+extern void Win32_CheckCrashAPC();
+#endif
+
+void I_PutInClipboard (const char *str)
+{
+	SDL_SetClipboardText(str);
+}
+
+FString I_GetFromClipboard (bool use_primary_selection)
+{
+#ifdef _WIN32
+	if (use_primary_selection)
+		return "";
+#else
+	(void)use_primary_selection;
+#endif
+	if (char *ret = SDL_GetClipboardText())
+	{
+		FString text(ret);
+		SDL_free(ret);
+#ifdef _WIN32
+		text.Substitute("\r\n", "\n");
+#endif
+		return text;
+	}
+	return "";
+}
 
 static void I_CheckGUICapture ()
 {
@@ -530,6 +560,13 @@ void MessagePump (const SDL_Event &sev)
 	case SDL_EVENT_KEY_DOWN:
 	case SDL_EVENT_KEY_UP:
 		if (joykey_stop_conflict > 0 && sev.type == SDL_EVENT_KEY_DOWN) break;
+		if (k_allowfullscreentoggle && sev.type == SDL_EVENT_KEY_DOWN && !sev.key.repeat
+			&& (sev.key.key == SDLK_RETURN || sev.key.key == SDLK_KP_ENTER)
+			&& (SDL_GetModState() & SDL_KMOD_ALT))
+		{
+			ToggleFullscreen = !ToggleFullscreen;
+			break;
+		}
 		if (!GUICapture)
 		{
 			if (sev.key.repeat)
@@ -539,14 +576,32 @@ void MessagePump (const SDL_Event &sev)
 
 			event.type = sev.type == SDL_EVENT_KEY_DOWN ? EV_KeyDown : EV_KeyUp;
 
+#ifdef _WIN32
+			// Windows historically bound keys by hardware DirectInput scancode,
+			// so prefer physical scancodes to preserve existing bindings and
+			// positional layouts (e.g. WASD on AZERTY/QWERTZ).
+			if (const uint8_t *scanDik = KeyScanToDIK.CheckKey (sev.key.scancode); scanDik && *scanDik)
+				event.data1 = *scanDik;
+			else if (const uint8_t *dik = KeySymToDIK.CheckKey (sev.key.key); dik && *dik)
+				event.data1 = *dik;
+#else
 			// Try to look up our key mapped key for conversion to DirectInput.
 			// If that fails, then we'll do a lookup against the scan code,
 			// which may not return the right key, but at least the key should
 			// work in the game.
-			if (const uint8_t *dik = KeySymToDIK.CheckKey (sev.key.key))
+			if (const uint8_t *dik = KeySymToDIK.CheckKey (sev.key.key); dik && *dik)
 				event.data1 = *dik;
-			else if (const uint8_t *dik = KeyScanToDIK.CheckKey (sev.key.scancode))
-				event.data1 = *dik;
+			else if (const uint8_t *scanDik = KeyScanToDIK.CheckKey (sev.key.scancode); scanDik && *scanDik)
+				event.data1 = *scanDik;
+#endif
+
+			if (k_mergekeys)
+			{
+				if (event.data1 == DIK_NUMPADENTER || event.data1 == DIK_RMENU || event.data1 == DIK_RCONTROL)
+					event.data1 &= 0x7F;
+				else if (event.data1 == DIK_RSHIFT)
+					event.data1 = DIK_LSHIFT;
+			}
 
 			if (event.data1)
 			{
@@ -698,6 +753,9 @@ void MessagePump (const SDL_Event &sev)
 
 void I_GetEvent ()
 {
+#ifdef _WIN32
+	Win32_CheckCrashAPC();
+#endif
 	SDL_Event sev;
 
 	while (SDL_PollEvent (&sev))

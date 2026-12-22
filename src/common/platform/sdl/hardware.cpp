@@ -23,7 +23,6 @@
 */
 
 #include <SDL3/SDL.h>
-#include <signal.h>
 
 #include "c_console.h"
 #include "c_dispatch.h"
@@ -48,6 +47,7 @@ void I_ShutdownGraphics ()
 	if (Video)
 		delete Video, Video = NULL;
 
+	I_SetCursor(nullptr);
 	SDL_QuitSubSystem (SDL_INIT_VIDEO);
 }
 

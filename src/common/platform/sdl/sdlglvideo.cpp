@@ -70,6 +70,7 @@ EXTERN_CVAR (Int, vid_displaybits)
 EXTERN_CVAR (Int, vid_defwidth)
 EXTERN_CVAR (Int, vid_defheight)
 EXTERN_CVAR (Bool, cl_capfps)
+EXTERN_CVAR (Bool, vid_vsync)
 EXTERN_CVAR(Bool, vk_debug)
 EXTERN_FARG(glversion);
 
@@ -82,6 +83,14 @@ CUSTOM_CVAR(Bool, gl_debug, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINI
 CUSTOM_CVAR(Bool, gl_es, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINITCALL)
 {
 	Printf("This won't take effect until " GAMENAME " is restarted.\n");
+}
+CUSTOM_CVAR(Bool, vr_enable_quadbuffered, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINITCALL)
+{
+	Printf("You must restart " GAMENAME " to switch quad stereo mode\n");
+}
+CUSTOM_CVAR(Bool, gl_control_tear, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
+{
+	vid_vsync->Callback();
 }
 
 CUSTOM_CVAR(String, vid_sdl_render_driver, "", CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINITCALL)
@@ -152,7 +161,7 @@ namespace Priv
 		}
 	}
 
-	void CreateWindow(SDL_WindowFlags extraFlags)
+	void CreateSDLWindow(SDL_WindowFlags extraFlags)
 	{
 		assert(Priv::window == nullptr);
 
@@ -194,7 +203,7 @@ namespace Priv
 		}
 	}
 
-	void DestroyWindow()
+	void DestroySDLWindow()
 	{
 		assert(Priv::window != nullptr);
 
@@ -216,6 +225,7 @@ namespace Priv
 		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
 		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+		SDL_GL_SetAttribute(SDL_GL_STEREO, vr_enable_quadbuffered ? 1 : 0);
 		if (multisample > 0) {
 			SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
 			SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, multisample);
@@ -360,7 +370,7 @@ SDLVideo::SDLVideo ()
 
 	if (Priv::vulkanEnabled)
 	{
-		Priv::CreateWindow(SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | (vid_fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+		Priv::CreateSDLWindow(SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | (vid_fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
 
 		if (Priv::window == nullptr)
 		{
@@ -375,6 +385,10 @@ SDLVideo::~SDLVideo ()
 #ifdef HAVE_VULKAN
 	surface.reset();
 #endif
+	if (Priv::window != nullptr)
+	{
+		Priv::DestroySDLWindow();
+	}
 }
 
 void SDLVideo::DumpAdapters()
@@ -426,7 +440,7 @@ DFrameBuffer *SDLVideo::CreateFrameBuffer ()
 		{
 			if (Priv::window != nullptr)
 			{
-				Priv::DestroyWindow();
+				Priv::DestroySDLWindow();
 			}
 
 			Printf(TEXTCOLOR_RED "Initialization of Vulkan failed: %s\n", error.what());
@@ -552,7 +566,6 @@ SystemGLFrameBuffer::SystemGLFrameBuffer(void *hMonitor, bool fullscreen)
 		{ 0, 0 },
 	};
 	int glveridx = 0;
-	int i;
 
 	const char *version = Args->CheckValue(FArg_glversion);
 	if (version != NULL)
@@ -576,7 +589,7 @@ SystemGLFrameBuffer::SystemGLFrameBuffer(void *hMonitor, bool fullscreen)
 	for ( ; glvers[glveridx][0] > 0; ++glveridx)
 	{
 		Priv::SetupPixelFormat(0, glvers[glveridx]);
-		Priv::CreateWindow(SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+		Priv::CreateSDLWindow(SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
 
 		if (Priv::window == nullptr)
 		{
@@ -586,7 +599,7 @@ SystemGLFrameBuffer::SystemGLFrameBuffer(void *hMonitor, bool fullscreen)
 		GLContext = SDL_GL_CreateContext(Priv::window);
 		if (GLContext == nullptr)
 		{
-			Priv::DestroyWindow();
+			Priv::DestroySDLWindow();
 		}
 		else
 		{
@@ -608,7 +621,7 @@ SystemGLFrameBuffer::~SystemGLFrameBuffer ()
 			SDL_GL_DestroyContext(GLContext);
 		}
 
-		Priv::DestroyWindow();
+		Priv::DestroySDLWindow();
 	}
 }
 
@@ -634,7 +647,7 @@ void SystemGLFrameBuffer::SetVSync( bool vsync )
 #else
 	if (vsync)
 	{
-		if (!SDL_GL_SetSwapInterval(-1))
+		if (!gl_control_tear || !SDL_GL_SetSwapInterval(-1))
 			SDL_GL_SetSwapInterval(1);
 	}
 	else
@@ -698,6 +711,9 @@ void ProcessSDLWindowEvent(const SDL_WindowEvent &event)
 // each platform has its own specific version of this function.
 void I_SetWindowTitle(const char* caption)
 {
+	if (Priv::window == nullptr)
+		return;
+
 	if (caption)
 	{
 		SDL_SetWindowTitle(Priv::window, caption);

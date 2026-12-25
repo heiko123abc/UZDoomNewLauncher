@@ -97,20 +97,7 @@ CUSTOM_CVAR(Bool, gl_control_tear, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 	vid_vsync->Callback();
 }
 
-CUSTOM_CVAR(String, vid_sdl_render_driver, "", CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINITCALL)
-{
-	Printf("This won't take effect until " GAMENAME " is restarted.\n");
-}
-
-CCMD(vid_list_sdl_render_drivers)
-{
-	for (int i = 0; i < SDL_GetNumRenderDrivers(); ++i)
-	{
-		const char *name = SDL_GetRenderDriver(i);
-		if (name != nullptr)
-			Printf("%s\n", name);
-	}
-}
+DEPR_CVAR(String, vid_sdl_render_driver, "", "Removed unused SDL 2D render driver option");
 
 #ifdef _WIN32
 #include "system_theme.h"
@@ -124,7 +111,6 @@ namespace Priv
 {
 	SDL_Window *window;
 	bool vulkanEnabled;
-	bool softpolyEnabled;
 	bool fullscreenSwitch;
 	int numberOfDisplays;
 	SDL_DisplayID* displays = nullptr;

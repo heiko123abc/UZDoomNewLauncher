@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <fnmatch.h>
 #include <stdarg.h>
@@ -398,4 +399,16 @@ void I_OpenShellFolder(const char* infolder)
 			Printf("Unable to open requested directory\n");
 	}
 	free(curdir);
+}
+
+bool I_WriteIniFailed(const char * filename)
+{
+	printf("The config file %s could not be saved:\n%s\n", filename, strerror(errno));
+	return false; // return true to retry
+}
+
+TArray<FString> I_GetBethesdaPath()
+{
+	// Bethesda.net Launcher is Windows only at the moment
+	return TArray<FString>();
 }

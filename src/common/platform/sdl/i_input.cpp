@@ -244,13 +244,18 @@ void I_PutInClipboard (const char *str)
 
 FString I_GetFromClipboard (bool use_primary_selection)
 {
-#ifdef _WIN32
+	char *ret = nullptr;
 	if (use_primary_selection)
-		return "";
-#else
-	(void)use_primary_selection;
-#endif
-	if (char *ret = SDL_GetClipboardText())
+	{
+		if (SDL_HasPrimarySelectionText())
+			ret = SDL_GetPrimarySelectionText();
+	}
+	else
+	{
+		ret = SDL_GetClipboardText();
+	}
+
+	if (ret != nullptr)
 	{
 		FString text(ret);
 		SDL_free(ret);

@@ -341,29 +341,27 @@ endif()
 
 set( PLAT_POSIX_SOURCES
 	posix/i_steam.cpp
-	common/platform/posix/i_system_posix.cpp )
+	common/platform/posix/i_main.cpp
+	common/platform/posix/i_system.cpp
+	common/platform/posix/st_start.cpp )
 set( PLAT_SDL_SOURCES
 	common/platform/sdl/hardware.cpp
 	common/platform/sdl/i_gui.cpp
 	common/platform/sdl/i_input.cpp
 	common/platform/sdl/i_joystick.cpp
 	common/platform/sdl/sdlglvideo.cpp )
-set( PLAT_POSIX_SDL_SOURCES
-	common/platform/posix/unix/i_main.cpp
-	common/platform/posix/unix/i_system.cpp
-	common/platform/posix/unix/st_start.cpp )
 set( PLAT_UNIX_SOURCES
-	common/platform/posix/unix/crashcatcher.c
-	common/platform/posix/unix/i_specialpaths.cpp )
+	common/platform/posix/crashcatcher.c
+	common/platform/posix/i_specialpaths.cpp )
 set( PLAT_OSX_SOURCES
-	common/platform/posix/osx/i_specialpaths.mm
-	common/platform/posix/osx/i_system_osx.mm
+	common/platform/posix/i_specialpaths.mm
+	common/platform/posix/i_system_osx.mm
 	posix/osx/zdoom.icns )
 
 if( WIN32 )
 	set( SYSTEM_SOURCES_DIR common/platform common/platform/win32 common/platform/sdl )
 	set( SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_SDL_SOURCES} )
-	set( OTHER_SYSTEM_SOURCES ${PLAT_POSIX_SOURCES} ${PLAT_POSIX_SDL_SOURCES} ${PLAT_OSX_SOURCES} ${PLAT_UNIX_SOURCES} )
+	set( OTHER_SYSTEM_SOURCES ${PLAT_POSIX_SOURCES} ${PLAT_OSX_SOURCES} ${PLAT_UNIX_SOURCES} )
 
 	message("apple ${COMPILER_ID} ${CMAKE_CXX_COMPILER_ID}")
 	if( NOT ( COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" ) )
@@ -373,7 +371,7 @@ if( WIN32 )
 	endif()
 elseif( APPLE )
 	set( SYSTEM_SOURCES_DIR common/platform common/platform/posix common/platform/sdl )
-	set( SYSTEM_SOURCES ${PLAT_SDL_SOURCES} ${PLAT_POSIX_SDL_SOURCES} ${PLAT_POSIX_SOURCES} ${PLAT_OSX_SOURCES} )
+	set( SYSTEM_SOURCES ${PLAT_SDL_SOURCES} ${PLAT_POSIX_SOURCES} ${PLAT_OSX_SOURCES} )
 	set( OTHER_SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_UNIX_SOURCES} )
 
 	set_source_files_properties( posix/osx/zdoom.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources )
@@ -381,7 +379,7 @@ else()
 	option (SYSTEMINSTALL "Set global progdir based on CMake Install Dir" OFF)
 
 	set( SYSTEM_SOURCES_DIR common/platform common/platform/posix common/platform/sdl )
-	set( SYSTEM_SOURCES ${PLAT_POSIX_SOURCES} ${PLAT_SDL_SOURCES} ${PLAT_POSIX_SDL_SOURCES} ${PLAT_UNIX_SOURCES} )
+	set( SYSTEM_SOURCES ${PLAT_POSIX_SOURCES} ${PLAT_SDL_SOURCES} ${PLAT_UNIX_SOURCES} )
 	set( OTHER_SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_OSX_SOURCES} )
 
 	if ( SYSTEMINSTALL )
@@ -480,6 +478,7 @@ file( GLOB HEADER_FILES
 	common/filesystem/include/*.h
 	common/filesystem/source/*.h
 	common/platform/*.h
+	common/platform/posix/*.h
 	common/platform/sdl/*.h
 	common/platform/win32/*.h
 	common/models/*.h
@@ -1643,8 +1642,7 @@ source_group("Common/Scripting/Backend" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOU
 source_group("Common/Scripting/Core" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/scripting/core/.+")
 source_group("Common/Scripting/JIT" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/scripting/jit/.+")
 source_group("Common/Scripting/VM" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/scripting/vm/.+")
-source_group("Common/Platforms/OS X Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/posix/osx/.+")
-source_group("Common/Platforms/Unix Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/posix/unix/.+")
+source_group("Common/Platforms/POSIX Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/posix/.+")
 source_group("Common/Platforms/SDL Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/sdl/.+")
 source_group("Common/Platforms/Win32 Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/win32/.+")
 source_group("Common/Rendering" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/rendering/.+")

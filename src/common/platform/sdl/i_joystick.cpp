@@ -682,10 +682,8 @@ static SDLInputJoystickManager *JoystickManager;
 
 void I_StartupJoysticks()
 {
-#ifndef NO_SDL_JOYSTICK
 	if(SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC | SDL_INIT_GAMEPAD))
 		JoystickManager = new SDLInputJoystickManager();
-#endif
 }
 void I_ShutdownInput()
 {

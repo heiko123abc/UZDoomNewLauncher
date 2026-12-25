@@ -20,28 +20,8 @@
 #include <stddef.h>
 #include "gl_load.h"
 
-#if defined(__APPLE__)
-#include <dlfcn.h>
-
-static void* AppleGLGetProcAddress (const char *name)
-{
-	static void* image = NULL;
-
-	if (NULL == image)
-		image = dlopen("/System/Library/Frameworks/OpenGL.framework/Versions/Current/OpenGL", RTLD_LAZY);
-
-	return (image ? dlsym(image, name) : NULL);
-}
-#endif /* __APPLE__ */
-
 /* BEGINNING OF MANUAL CHANGES, DO NOT REMOVE! */
-#if defined(__sgi) || defined (__sun) || defined(__unix__)
-#include <dlfcn.h>
-#include <stdio.h>
-#endif /* __sgi || __sun || __unix__ */
-
 #if defined(_WIN32)
-
 #ifdef _MSC_VER
 // disable inlining here because it creates an incredible amount of bloat in this file.
 #ifndef __clang__
@@ -51,25 +31,11 @@ static void* AppleGLGetProcAddress (const char *name)
 #pragma warning(disable: 4054)
 #pragma warning(disable: 4996)
 #endif
+#endif
 
 #include <SDL3/SDL_video.h>
 #define IntGetProcAddress(name) SDL_GL_GetProcAddress((const char*)name)
-#else
-	#if defined(__APPLE__)
-		#define IntGetProcAddress(name) AppleGLGetProcAddress(name)
-	#else
-		#if defined(__sgi) || defined(__sun) || defined(__unix__) || defined(__HAIKU__)
-			typedef void (*SDL_FunctionPointer)(void);
-			SDL_FunctionPointer SDL_GL_GetProcAddress(const char* proc);
-			#define IntGetProcAddress(name) SDL_GL_GetProcAddress((const char*)name)
 /* END OF MANUAL CHANGES, DO NOT REMOVE! */
-		#else /* GLX */
-			#include <GL/glx.h>
-
-			#define IntGetProcAddress(name) (*glXGetProcAddressARB)((const GLubyte*)name)
-		#endif
-	#endif
-#endif
 
 int ogl_ext_ARB_buffer_storage = ogl_LOAD_FAILED;
 int ogl_ext_ARB_shader_storage_buffer_object = ogl_LOAD_FAILED;

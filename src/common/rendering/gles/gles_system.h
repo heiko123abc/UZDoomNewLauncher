@@ -85,10 +85,6 @@
 	#include "gl_load/gl_load.h"
 #endif
 
-#if defined(__APPLE__)
-	#include <OpenGL/OpenGL.h>
-#endif
-
 // This is the number of vec4s make up the light data
 #define LIGHT_VEC4_NUM 4
 

@@ -43,10 +43,6 @@
 //GL headers
 #include "gl_load/gl_load.h"
 
-#if defined(__APPLE__)
-	#include <OpenGL/OpenGL.h>
-#endif
-
 
 
 #ifdef _MSC_VER

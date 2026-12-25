@@ -23,10 +23,6 @@
 
 #include <fnmatch.h>
 
-#ifdef __APPLE__
-#include <AvailabilityMacros.h>
-#endif // __APPLE__
-
 #include "cmdlib.h"
 #include "i_system.h"
 

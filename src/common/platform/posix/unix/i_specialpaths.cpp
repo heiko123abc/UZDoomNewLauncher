@@ -33,13 +33,6 @@
 
 extern bool netgame;
 
-#ifdef __APPLE
-#define DEFGETPATH(name, var, fallback) \
-	const char * Get##name##Path()      \
-	{                                   \
-		return fallback;                \
-	}
-#else
 #define DEFGETPATH(name, var, fallback) \
 	const char * Get##name##Path()      \
 	{                                   \
@@ -53,7 +46,6 @@ extern bool netgame;
 		}                               \
 		return path;                    \
 	}
-#endif
 #ifdef __HAIKU__
 DEFGETPATH(Config, "XDG_CONFIG_HOME", "$HOME/config/settings");
 DEFGETPATH(Cache, "XDG_CACHE_HOME", "$HOME/config/cache");

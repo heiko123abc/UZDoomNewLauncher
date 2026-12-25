@@ -88,6 +88,10 @@ CUSTOM_CVAR(Bool, vr_enable_quadbuffered, false, CVAR_ARCHIVE | CVAR_GLOBALCONFI
 {
 	Printf("You must restart " GAMENAME " to switch quad stereo mode\n");
 }
+CUSTOM_CVAR(Bool, vid_hidpi, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINITCALL)
+{
+	Printf("This won't take effect until " GAMENAME " is restarted.\n");
+}
 CUSTOM_CVAR(Bool, gl_control_tear, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 {
 	vid_vsync->Callback();
@@ -191,7 +195,13 @@ namespace Priv
 		FString caption;
 		caption.Format(GAMENAME " %s (%s)", GetVersionString(), GetGitTime());
 
-		const SDL_WindowFlags windowFlags = (win_maximized ? SDL_WINDOW_MAXIMIZED : 0) | SDL_WINDOW_RESIZABLE | extraFlags;
+		const SDL_WindowFlags hidpiFlag =
+#ifdef __APPLE__
+			vid_hidpi ? SDL_WINDOW_HIGH_PIXEL_DENSITY : 0;
+#else
+			0;
+#endif
+		const SDL_WindowFlags windowFlags = (win_maximized ? SDL_WINDOW_MAXIMIZED : 0) | SDL_WINDOW_RESIZABLE | hidpiFlag | extraFlags;
 		SDL_PropertiesID props = SDL_CreateProperties();
 		SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, caption.GetChars());
 		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, xWindowPos);
@@ -237,8 +247,12 @@ namespace Priv
 			SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
 			SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, multisample);
 		}
-		if (gl_debug)
-			SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
+		int contextFlags = gl_debug ? SDL_GL_CONTEXT_DEBUG_FLAG : 0;
+#ifdef __APPLE__
+		if (!gl_es && glver[0] > 2)
+			contextFlags |= SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG;
+#endif
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, contextFlags);
 
 		if (gl_es)
 		{
@@ -659,10 +673,6 @@ int SystemGLFrameBuffer::GetClientHeight()
 
 void SystemGLFrameBuffer::SetVSync( bool vsync )
 {
-#if defined (__APPLE__)
-	const GLint value = vsync ? 1 : 0;
-	CGLSetParameter( CGLGetCurrentContext(), kCGLCPSwapInterval, &value );
-#else
 	if (vsync)
 	{
 		if (!gl_control_tear || !SDL_GL_SetSwapInterval(-1))
@@ -672,7 +682,6 @@ void SystemGLFrameBuffer::SetVSync( bool vsync )
 	{
 		SDL_GL_SetSwapInterval(0);
 	}
-#endif
 }
 
 void SystemGLFrameBuffer::SwapBuffers()

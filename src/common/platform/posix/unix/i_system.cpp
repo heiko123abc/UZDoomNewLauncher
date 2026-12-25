@@ -42,6 +42,10 @@
 #include <sys/mman.h>
 #endif
 
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+
 #if defined(__sun) || defined(__sun__)
 #include <termios.h>
 #endif
@@ -55,10 +59,6 @@
 #include "vm.h"
 #include "widgets/errorwindow.h"
 #include "widgets/launcherwindow.h"
-
-#if defined(__APPLE__)
-int I_PickIWad_Cocoa (WadStuff *wads, int numwads, bool showwin, int defaultiwad);
-#endif
 
 double PerfToSec, PerfToMillisec;
 CVAR(String, queryiwad_key, "shift", CVAR_GLOBALCONFIG | CVAR_ARCHIVE);
@@ -101,12 +101,7 @@ bool SDL_I_CheckForRestart(void)
 	return ret;
 }
 
-#ifdef __APPLE__
-void Mac_I_FatalError(const char* errortext);
-#endif
-
-#ifdef __unix__
-void Unix_I_FatalError(const char* errortext)
+void I_ShowFatalError(const char *errortext)
 {
 	if (CVMAbortException::stacktrace.IsNotEmpty())
 	{
@@ -133,19 +128,6 @@ void Unix_I_FatalError(const char* errortext)
 
 	// Close window or exit fullscreen and release mouse capture
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
-}
-#endif
-
-
-void I_ShowFatalError(const char *message)
-{
-#ifdef __APPLE__
-	Mac_I_FatalError(message);
-#elif defined __unix__
-	Unix_I_FatalError(message);
-#else
-	// ???
-#endif
 }
 
 bool PerfAvailable;
@@ -195,6 +177,16 @@ void CalculateCPUSpeed()
 	PerfToMillisec = PerfToSec*1000.;
 	if (!batchrun) Printf("CPU speed: %.0f MHz\n", mhz);
 	close(fd);
+#elif defined(__APPLE__)
+	long long frequency = 0;
+	size_t size = sizeof(frequency);
+	if (sysctlbyname("machdep.tsc.frequency", &frequency, &size, nullptr, 0) == 0 && frequency != 0)
+	{
+		PerfAvailable = true;
+		PerfToSec = 1.0 / frequency;
+		PerfToMillisec = 1000.0 / frequency;
+		if (!batchrun) Printf("CPU speed: %.0f MHz\n", 0.001 / PerfToMillisec);
+	}
 #endif
 }
 
@@ -339,17 +331,7 @@ bool I_PickIWad (bool showwin, FStartupSelectionInfo& info)
 		return true;
 	}
 
-#ifdef __APPLE__
-	const int ret = I_PickIWad_Cocoa(&(*info.Wads)[0], (int)info.Wads->Size(), showwin, info.DefaultIWAD);
-	if (ret >= 0)
-	{
-		info.DefaultIWAD = ret;
-		return true;
-	}
-	return false;
-#else
 	return LauncherWindow::ExecModal(info);
-#endif
 }
 
 FString I_GetCWD()
@@ -400,7 +382,7 @@ void I_OpenShellFolder(const char* infolder)
 		if (longsavemessages)
 			Printf("Opening folder: %s\n", infolder);
 
-#ifdef __HAIKU__
+#if defined(__HAIKU__) || defined(__APPLE__)
 		std::ignore = std::system("open .");
 #else
 		std::ignore = std::system("xdg-open .");

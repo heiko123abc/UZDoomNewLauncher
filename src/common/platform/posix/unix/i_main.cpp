@@ -35,6 +35,9 @@
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #include "c_console.h"
 #include "cmdlib.h"
@@ -55,12 +58,21 @@
 extern "C" int cc_install_handlers(int, char**, int, int*, const char*, int(*)(char*, char*));
 
 #ifdef __APPLE__
-void Mac_I_FatalError(const char* errortext);
+FString Mac_GetProgDir();
+FString Mac_DetectOS(FString& sys_ostype);
+
+static void Mac_I_TryRestart(char **argv)
+{
+	char path[PATH_MAX];
+	uint32_t size = sizeof(path);
+	if (_NSGetExecutablePath(path, &size) == 0)
+	{
+		execv(path, argv);
+	}
+}
 #endif
 
 #ifdef __linux__
-void Linux_I_FatalError(const char* errortext);
-
 static void Linux_I_TryRestart(char **argv)
 {
 	// TODO: Check how Flatpak interacts with this, too
@@ -80,10 +92,12 @@ static void Linux_I_TryRestart(char **argv)
 
 static void I_TryRestart(char **argv)
 {
-	// TODO: Mac support
-
-#ifdef __linux__
+#ifdef __APPLE__
+	Mac_I_TryRestart(argv);
+#elif defined(__linux__)
 	Linux_I_TryRestart(argv);
+#else
+	(void)argv;
 #endif
 }
 
@@ -113,14 +127,19 @@ FArgs *Args;
 
 
 
+#if !defined (__APPLE__)
 static int GetCrashInfo (char *buffer, char *end)
 {
 	if (sysCallbacks.CrashInfo) sysCallbacks.CrashInfo(buffer, end - buffer, "\n");
 	return strlen(buffer);
 }
+#endif
 
 FString I_DetectOS()
 {
+#ifdef __APPLE__
+	return Mac_DetectOS(sys_ostype);
+#else
 	FString operatingSystem;
 
 	const char *paths[] = {"/etc/os-release", "/usr/lib/os-release"};
@@ -168,6 +187,7 @@ FString I_DetectOS()
 		operatingSystem = "Unknown";
 
 	return operatingSystem;
+#endif
 }
 
 void I_StartupJoysticks();
@@ -209,6 +229,12 @@ int main (int argc, char **argv)
 
 #ifdef PROGDIR
 	progdir = PROGDIR;
+#elif defined(__APPLE__)
+	progdir = Mac_GetProgDir();
+	if (progdir.IsEmpty())
+	{
+		progdir = "./";
+	}
 #else
 	char program[PATH_MAX];
 	if (realpath (argv[0], program) == NULL)

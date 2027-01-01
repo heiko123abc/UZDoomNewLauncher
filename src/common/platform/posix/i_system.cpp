@@ -53,23 +53,18 @@
 
 #include "c_cvars.h"
 #include "i_interface.h"
+#include "i_system_sdl.h"
 #include "palutil.h"
 #include "printf.h"
 #include "st_start.h"
 #include "v_font.h"
 #include "vm.h"
-#include "widgets/errorwindow.h"
-#include "widgets/launcherwindow.h"
 
 double PerfToSec, PerfToMillisec;
-CVAR(String, queryiwad_key, "shift", CVAR_GLOBALCONFIG | CVAR_ARCHIVE);
 CVAR(Bool, con_printansi, true, CVAR_GLOBALCONFIG|CVAR_ARCHIVE);
 CVAR(Bool, con_4bitansi, false, CVAR_GLOBALCONFIG|CVAR_ARCHIVE);
-EXTERN_CVAR(Bool, longsavemessages)
 
 extern FStartupScreen *StartWindow;
-
-static TArray<FString> g_AllPrintOutput;
 
 void I_SetIWADInfo()
 {
@@ -93,15 +88,6 @@ extern "C" int I_FileAvailable(const char* filename)
 // I_Error
 //
 
-static bool g_QueueRestart = false;
-
-bool SDL_I_CheckForRestart(void)
-{
-	bool ret = g_QueueRestart;
-	g_QueueRestart = false;
-	return ret;
-}
-
 void I_ShowFatalError(const char *errortext)
 {
 	if (CVMAbortException::stacktrace.IsNotEmpty())
@@ -111,16 +97,7 @@ void I_ShowFatalError(const char *errortext)
 
 	if (!batchrun)
 	{
-		size_t totalsize = 0;
-		for (const FString& line : g_AllPrintOutput)
-			totalsize += line.Len();
-
-		std::string alltext;
-		alltext.reserve(totalsize);
-		for (const FString& line : g_AllPrintOutput)
-			alltext.append(line.GetChars(), line.Len());
-
-		g_QueueRestart = ErrorWindow::ExecModal(errortext, alltext);
+		SDL_I_ShowErrorWindow(errortext);
 	}
 	else
 	{
@@ -235,7 +212,7 @@ void RedrawProgressBar(int CurPos, int MaxPos)
 
 void I_PrintStr(const char *cp)
 {
-	g_AllPrintOutput.Push(cp);
+	SDL_I_BufferPrint(cp);
 
 	const char * srcp = cp;
 	FString printData = "";
@@ -325,33 +302,6 @@ bool HoldingQueryKey(const char* key)
 	return state;
 }
 
-bool I_PickIWad (bool showwin, FStartupSelectionInfo& info)
-{
-	if (!showwin)
-	{
-		return true;
-	}
-
-	return LauncherWindow::ExecModal(info);
-}
-
-FString I_GetCWD()
-{
-	char* curdir = getcwd(NULL,0);
-	if (!curdir)
-	{
-		return "";
-	}
-	FString ret(curdir);
-	free(curdir);
-	return ret;
-}
-
-bool I_ChDir(const char* path)
-{
-	return chdir(path) == 0;
-}
-
 // Return a random seed, preferably one with lots of entropy.
 unsigned int I_MakeRNGSeed()
 {
@@ -372,39 +322,6 @@ unsigned int I_MakeRNGSeed()
 		close(file);
 	}
 	return seed;
-}
-
-void I_OpenShellFolder(const char* infolder)
-{
-	char* curdir = getcwd(NULL,0);
-
-	if (!chdir(infolder))
-	{
-		if (longsavemessages)
-			Printf("Opening folder: %s\n", infolder);
-
-#if defined(__HAIKU__) || defined(__APPLE__)
-		std::ignore = std::system("open .");
-#else
-		std::ignore = std::system("xdg-open .");
-#endif
-
-		std::ignore = chdir(curdir);
-	}
-	else
-	{
-		if (longsavemessages)
-			Printf("Unable to open directory '%s\n", infolder);
-		else
-			Printf("Unable to open requested directory\n");
-	}
-	free(curdir);
-}
-
-bool I_WriteIniFailed(const char * filename)
-{
-	printf("The config file %s could not be saved:\n%s\n", filename, strerror(errno));
-	return false; // return true to retry
 }
 
 TArray<FString> I_GetBethesdaPath()

@@ -55,6 +55,7 @@
 #include "printf.h"
 #include "cmdlib.h"
 #include "i_system.h"
+#include "i_system_sdl.h"
 
 #include <time.h>
 #include <miniz.h>
@@ -455,7 +456,7 @@ HANDLE WriteLogFile()
 			written = tmp;
 			return result == TRUE;
 		};
-		Win32_GetLog(writeFile);
+		SDL_I_WriteBufferedLog(writeFile);
 	}
 	return file;
 }

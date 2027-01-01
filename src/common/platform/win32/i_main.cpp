@@ -57,6 +57,7 @@
 #include "s_soundinternal.h"
 #include "vm.h"
 #include "i_system.h"
+#include "i_system_sdl.h"
 #include "gstrings.h"
 #include "s_music.h"
 
@@ -86,8 +87,6 @@ void SignalHandler(int signal);
 
 // EXTERNAL DATA DECLARATIONS ----------------------------------------------
 
-static char BackendBuffer[32] = "SDL";
-extern const char * const BACKEND = BackendBuffer;
 extern EXCEPTION_POINTERS CrashPointers;
 extern UINT TimerPeriod;
 EXTERN_FARG(norun);
@@ -274,31 +273,23 @@ int DoMain (HINSTANCE hInstance)
 	timeBeginPeriod (TimerPeriod);
 	atexit([](){ timeEndPeriod(TimerPeriod); });
 
-	SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, APPID);
 	const FString iconId = FStringf("%d", IDI_ICON1);
 	SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, iconId.GetChars());
 	SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, iconId.GetChars());
-	if (!SDL_Init(0))
+	if (!SDL_I_Init())
 	{
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Could not initialize SDL", SDL_GetError(), nullptr);
 		return -1;
 	}
 
-	const int sdlVer = SDL_GetVersion();
-	snprintf(BackendBuffer, sizeof(BackendBuffer), "SDL (%d.%d.%d)",
-		SDL_VERSIONNUM_MAJOR(sdlVer), SDL_VERSIONNUM_MINOR(sdlVer), SDL_VERSIONNUM_MICRO(sdlVer));
-
 	// Figure out what directory the program resides in.
-	const char *basepath = SDL_GetBasePath();
-	if (basepath == nullptr)
+	progdir = SDL_I_GetBasePath();
+	if (progdir.IsEmpty())
 	{
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Fatal", "Could not determine program location.", nullptr);
 		SDL_Quit();
 		return -1;
 	}
-
-	progdir = basepath;
-	FixPathSeperator(progdir);
 
 	CoInitialize (NULL);
 	atexit ([](){ CoUninitialize(); }); // beware of calling convention.
@@ -307,7 +298,7 @@ int DoMain (HINSTANCE hInstance)
 
 	int ret = GameMain ();
 
-	if (Win32_CheckForRestart())
+	if (SDL_I_CheckForRestart())
 	{
 		WCHAR path[MAX_PATH];
 		DWORD pathLen = GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -358,7 +349,7 @@ int DoMain (HINSTANCE hInstance)
 			}
 			else if (StdOut == nullptr)
 			{
-				Win32_ShowErrorPane("");
+				SDL_I_ShowErrorWindow("");
 			}
 		}
 	}
@@ -379,7 +370,7 @@ void I_ShowFatalError(const char *msg)
 
 	if (!batchrun)
 	{
-		Win32_ShowErrorPane(msg);
+		SDL_I_ShowErrorWindow(msg);
 	}
 	else
 	{

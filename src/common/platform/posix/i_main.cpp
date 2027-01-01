@@ -45,6 +45,7 @@
 #include "engineerrors.h"
 #include "i_interface.h"
 #include "i_system.h"
+#include "i_system_sdl.h"
 #include "m_argv.h"
 #include "printf.h"
 #include "version.h"
@@ -102,8 +103,6 @@ static void I_TryRestart(char **argv)
 #endif
 }
 
-bool SDL_I_CheckForRestart(void);
-
 // PUBLIC FUNCTION PROTOTYPES ----------------------------------------------
 int GameMain();
 void SignalHandler(int signal);
@@ -111,9 +110,6 @@ void SignalHandler(int signal);
 // PRIVATE FUNCTION PROTOTYPES ---------------------------------------------
 
 // EXTERNAL DATA DECLARATIONS ----------------------------------------------
-
-static char BackendBuffer[32] = "SDL";
-extern const char * const BACKEND = BackendBuffer;
 
 // PUBLIC DATA DEFINITIONS -------------------------------------------------
 FString sys_ostype;
@@ -234,16 +230,11 @@ int main (int argc, char **argv)
 
 	setlocale (LC_ALL, "C");
 
-	SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, APPID);
-	if (!SDL_Init (0))
+	if (!SDL_I_Init())
 	{
 		fprintf (stderr, "Could not initialize SDL:\n%s\n", SDL_GetError());
 		return -1;
 	}
-
-	const int sdlVer = SDL_GetVersion();
-	snprintf(BackendBuffer, sizeof(BackendBuffer), "SDL (%d.%d.%d)",
-		SDL_VERSIONNUM_MAJOR(sdlVer), SDL_VERSIONNUM_MINOR(sdlVer), SDL_VERSIONNUM_MICRO(sdlVer));
 
 	Args = new FArgs(argc, argv);
 
@@ -256,16 +247,8 @@ int main (int argc, char **argv)
 		progdir = "./";
 	}
 #else
-	char program[PATH_MAX];
-	if (realpath (argv[0], program) == NULL)
-		strcpy (program, argv[0]);
-	char *slash = strrchr (program, '/');
-	if (slash != NULL)
-	{
-		*(slash + 1) = '\0';
-		progdir = program;
-	}
-	else
+	progdir = SDL_I_GetBasePath();
+	if (progdir.IsEmpty())
 	{
 		progdir = "./";
 	}

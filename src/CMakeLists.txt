@@ -348,6 +348,7 @@ set( PLAT_SDL_SOURCES
 	common/platform/sdl/i_gui.cpp
 	common/platform/sdl/i_input.cpp
 	common/platform/sdl/i_joystick.cpp
+	common/platform/sdl/i_system.cpp
 	common/platform/sdl/sdlglvideo.cpp )
 set( PLAT_UNIX_SOURCES
 	common/platform/posix/crashcatcher.c
@@ -477,7 +478,6 @@ file( GLOB HEADER_FILES
 	common/filesystem/include/*.h
 	common/filesystem/source/*.h
 	common/platform/*.h
-	common/platform/posix/*.h
 	common/platform/sdl/*.h
 	common/platform/win32/*.h
 	common/models/*.h

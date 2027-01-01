@@ -26,15 +26,37 @@
 #ifndef __I_SYSTEM__
 #define __I_SYSTEM__
 
-#include "basics.h"
-#include <functional>
 #include <thread>
+
+#ifdef _WIN32
+#include "basics.h"
+#else
+#include <algorithm>
+#include <ctype.h>
+#include <dirent.h>
+
+#if defined(__sun) || defined(__sun__) || defined(__SRV4) || defined(__srv4__)
+#define __solaris__ 1
+#endif
+
+#ifndef SHARE_DIR
+#ifdef __HAIKU__
+#define SHARE_DIR "/boot/system/data"
+#else
+#define SHARE_DIR "/usr/share"
+#endif
+#endif
+#endif
+
 #include "tarray.h"
 #include "zstring.h"
+#ifdef _WIN32
 #include "utf8.h"
+#endif
 
 struct WadStuff;
 struct FStartupSelectionInfo;
+class FGameTexture;
 
 // [RH] Detects the OS the game is running under.
 FString I_DetectOS (void);
@@ -45,21 +67,14 @@ void CalculateCPUSpeed (void);
 // Return a seed value for the RNG.
 unsigned int I_MakeRNGSeed();
 
-
 void I_StartFrame (void);
 void I_StartTic (void);
 
 // Set the mouse cursor. The texture must be 32x32.
-class FGameTexture;
 bool I_SetCursor(FGameTexture *cursor);
 
 // Print a console string
 void I_PrintStr (const char *cp);
-
-// Win32 log/error helpers
-void Win32_ShowErrorPane(const char *text);
-bool Win32_CheckForRestart();
-void Win32_GetLog(std::function<bool(const void *data, uint32_t size, uint32_t &written)> writeFile);
 
 // Set the title string of the startup window
 void I_SetIWADInfo ();
@@ -71,7 +86,7 @@ bool I_PickIWad(bool showwin, FStartupSelectionInfo& info);
 // The ini could not be saved at exit
 bool I_WriteIniFailed (const char* filename);
 
-// [RH] Checks the registry for Steam's install path, so we can scan its
+// [RH] Checks for Steam's install path, so we can scan its
 // directories for IWADs if the user purchased any through Steam.
 FString I_GetSteamPath();
 
@@ -81,6 +96,11 @@ TArray<FString> I_GetGogPaths();
 // Again for the Bethesda.net Launcher path
 TArray<FString> I_GetBethesdaPath();
 
+void I_OpenShellFolder(const char*);
+FString I_GetCWD();
+bool I_ChDir(const char* path);
+
+#ifdef _WIN32
 // Wrapper for GetLongPathName
 FString I_GetLongPathName(const FString &shortpath);
 
@@ -95,9 +115,10 @@ FString I_GetLongPathName(const FString &shortpath);
 int I_GetNumaNodeCount();
 int I_GetNumaNodeThreadCount(int numaNode);
 void I_SetThreadNumaNode(std::thread &thread, int numaNode);
-
-void I_OpenShellFolder(const char*);
-FString I_GetCWD();
-bool I_ChDir(const char* path);
+#else
+inline int I_GetNumaNodeCount() { return 1; }
+inline int I_GetNumaNodeThreadCount(int numaNode) { return std::max<int>(std::thread::hardware_concurrency(), 1); }
+inline void I_SetThreadNumaNode(std::thread &thread, int numaNode) { }
+#endif
 
 #endif

@@ -25,15 +25,12 @@
 
 // HEADER FILES ------------------------------------------------------------
 
-#include <SDL3/SDL.h>
-
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdexcept>
 #include <process.h>
 #include <time.h>
-#include <filesystem>
 #include <map>
 
 #include <stdarg.h>
@@ -56,14 +53,10 @@
 
 #include "v_font.h"
 #include "i_system.h"
-#include "i_net.h"
+#include "i_system_sdl.h"
 #include "st_start.h"
 #include "cmdlib.h"
 #include "i_interface.h"
-#include "stringtable.h"
-
-#include "widgets/errorwindow.h"
-#include "widgets/launcherwindow.h"
 
 // MACROS ------------------------------------------------------------------
 
@@ -80,15 +73,12 @@ bool isConsoleApp();
 EXTERN_CVAR (Bool, queryiwad);
 // Used on welcome/IWAD screen.
 EXTERN_CVAR (Int, vid_preferbackend)
-EXTERN_CVAR(Bool, longsavemessages)
 
 extern HANDLE StdOut;
 extern bool FancyStdOut;
 extern FILE *Logfile;
 
 // PUBLIC DATA DEFINITIONS -------------------------------------------------
-
-CVAR (String, queryiwad_key, "shift", CVAR_GLOBALCONFIG|CVAR_ARCHIVE);
 
 DEPR_CVAR(Int, in_mouse, 0, "Replaced by SDL3");
 DEPR_CVAR(Bool, joy_dinput, true, "Replaced by SDL3");
@@ -106,9 +96,6 @@ const char* sys_ostype = "";
 
 // PRIVATE DATA DEFINITIONS ------------------------------------------------
 
-static TArray<FString> g_BufferedConsoleLog;
-static bool g_RestartRequest = false;
-
 void Win32_CheckCrashAPC()
 {
 	SleepEx(0, TRUE);
@@ -117,41 +104,6 @@ void Win32_CheckCrashAPC()
 FStartupScreen *FStartupScreen::CreateInstance(int max_progress)
 {
 	return new FStartupScreen(max_progress);
-}
-
-void Win32_ShowErrorPane(const char *text)
-{
-	if (StartWindow)
-	{
-		I_NetDone();
-	}
-
-	size_t totalsize = 0;
-	for (const FString &line : g_BufferedConsoleLog)
-		totalsize += line.Len();
-
-	std::string alltext;
-	alltext.reserve(totalsize);
-	for (const FString &line : g_BufferedConsoleLog)
-		alltext.append(line.GetChars(), line.Len());
-
-	g_RestartRequest = ErrorWindow::ExecModal(text, alltext);
-}
-
-bool Win32_CheckForRestart()
-{
-	bool result = g_RestartRequest;
-	g_RestartRequest = false;
-	return result;
-}
-
-void Win32_GetLog(std::function<bool(const void *data, uint32_t size, uint32_t &written)> writeFile)
-{
-	uint32_t wrote = 0;
-	for (const FString &line : g_BufferedConsoleLog)
-	{
-		writeFile(line.GetChars(), static_cast<uint32_t>(line.Len()), wrote);
-	}
 }
 
 //==========================================================================
@@ -333,7 +285,7 @@ static void PrintToStdOut(const char *cpt, HANDLE StdOut)
 
 void I_PrintStr(const char *cp)
 {
-	g_BufferedConsoleLog.Push(cp);
+	SDL_I_BufferPrint(cp);
 	PrintToStdOut(cp, StdOut);
 }
 
@@ -346,69 +298,6 @@ bool HoldingQueryKey(const char* key)
 		vkey = VK_CONTROL;
 
 	return vkey && GetAsyncKeyState(vkey);
-}
-
-//==========================================================================
-//
-// I_PickIWad
-//
-// Open a dialog to pick the IWAD, if there is more than one found.
-//
-//==========================================================================
-
-bool I_PickIWad(bool showwin, FStartupSelectionInfo& info)
-{
-	if (showwin)
-	{
-		return LauncherWindow::ExecModal(info);
-	}
-	return true;
-}
-
-//==========================================================================
-//
-// I_WriteIniFailed
-//
-// Display a message when the config failed to save.
-//
-//==========================================================================
-
-bool I_WriteIniFailed(const char* filename)
-{
-	WCHAR *lpMsgBuf = nullptr;
-	FString errortext;
-
-	FormatMessageW (FORMAT_MESSAGE_ALLOCATE_BUFFER |
-					FORMAT_MESSAGE_FROM_SYSTEM |
-					FORMAT_MESSAGE_IGNORE_INSERTS,
-		NULL,
-		GetLastError(),
-		MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), // Default language
-		(LPWSTR)&lpMsgBuf,
-		0,
-		NULL
-	);
-	FString sysErr = lpMsgBuf ? FString(lpMsgBuf) : FString("Unknown error");
-	errortext.Format ("The config file %s could not be written:\n%s", filename, sysErr.GetChars());
-	LocalFree (lpMsgBuf);
-
-	const SDL_MessageBoxButtonData buttons[] =
-	{
-		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Retry" },
-		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "Cancel" },
-	};
-	const SDL_MessageBoxData messageboxdata =
-	{
-		SDL_MESSAGEBOX_WARNING,
-		nullptr,
-		GAMENAME " configuration not saved",
-		errortext.GetChars(),
-		SDL_arraysize(buttons),
-		buttons,
-		nullptr
-	};
-	int buttonid = 1;
-	return SDL_ShowMessageBox(&messageboxdata, &buttonid) && buttonid == 0;
 }
 
 
@@ -555,80 +444,6 @@ void I_SetThreadNumaNode(std::thread &thread, int numaNode)
 		HANDLE handle = (HANDLE)thread.native_handle();
 		SetThreadAffinityMask(handle, (DWORD_PTR)numaNodes[numaNode].affinityMask);
 	}
-}
-
-FString I_GetCWD()
-{
-	auto len = GetCurrentDirectoryW(0, nullptr);
-	TArray<wchar_t> curdir(len + 1, true);
-	if (!GetCurrentDirectoryW(len + 1, curdir.Data()))
-	{
-		return "";
-	}
-	FString returnv(curdir.Data());
-	FixPathSeperator(returnv);
-	return returnv;
-}
-
-bool I_ChDir(const char* path)
-{
-	return SetCurrentDirectoryW(WideString(path).c_str());
-}
-
-
-void I_OpenShellFolder(const char* infolder)
-{
-	std::error_code ec;
-	std::filesystem::path p = std::filesystem::absolute(WideString(infolder), ec);
-	if (!ec && std::filesystem::is_directory(p, ec))
-	{
-		if (longsavemessages)
-			Printf("Opening folder: %s\n", infolder);
-
-		FString fullpath(p.wstring().c_str());
-		FixPathSeperator(fullpath);
-		fullpath.Substitute("%", "%25");
-		fullpath.Substitute(" ", "%20");
-		fullpath.Substitute("#", "%23");
-
-		FString url = fullpath.IndexOf("//") == 0
-			? FString("file:") + fullpath
-			: FString("file:///") + fullpath;
-
-		if (!SDL_OpenURL(url.GetChars()))
-		{
-			Printf("Unable to open folder '%s': %s\n", infolder, SDL_GetError());
-		}
-	}
-	else
-	{
-		if (longsavemessages)
-			Printf("Unable to open directory '%s'\n", infolder);
-		else
-			Printf("Unable to open requested directory\n");
-	}
-}
-
-FString FStringTable::GetSystemLocale()
-{
-	int count = 0;
-	if (SDL_Locale **locales = SDL_GetPreferredLocales(&count))
-	{
-		FString result;
-		if (count > 0 && locales[0] && locales[0]->language)
-		{
-			result = locales[0]->language;
-			if (locales[0]->country && locales[0]->country[0] != '\0')
-			{
-				result.AppendFormat("-%s", locales[0]->country);
-			}
-		}
-		SDL_free(locales);
-		if (result.IsNotEmpty())
-			return result;
-	}
-
-	return "en-US";
 }
 
 void I_ApplyWin32WindowTheme(void *hwndPtr, bool dark)

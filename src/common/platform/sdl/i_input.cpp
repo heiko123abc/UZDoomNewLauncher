@@ -490,9 +490,16 @@ void MessagePump (const SDL_Event &sev)
 		}
 		else if ((sev.button.button >= SDL_BUTTON_LEFT && sev.button.button <= SDL_BUTTON_X2))
 		{
+			float density = 1.0f;
+			if (SDL_Window *win = I_GetSDLWindow())
+			{
+				float d = SDL_GetWindowPixelDensity(win);
+				if (d > 0.0f) density = d;
+			}
+
 			event.type = EV_GUI_Event;
-			event.data1 = static_cast<int>(sev.button.x);
-			event.data2 = static_cast<int>(sev.button.y);
+			event.data1 = static_cast<int>(sev.button.x * density);
+			event.data2 = static_cast<int>(sev.button.y * density);
 
 			screen->ScaleCoordsFromWindow(event.data1, event.data2);
 
@@ -534,8 +541,14 @@ void MessagePump (const SDL_Event &sev)
 		if (joykey_stop_conflict > 0) break;
 		if (GUICapture)
 		{
-			event.data1 = static_cast<int>(sev.motion.x);
-			event.data2 = static_cast<int>(sev.motion.y);
+			float density = 1.0f;
+			if (SDL_Window *win = I_GetSDLWindow())
+			{
+				float d = SDL_GetWindowPixelDensity(win);
+				if (d > 0.0f) density = d;
+			}
+			event.data1 = static_cast<int>(sev.motion.x * density);
+			event.data2 = static_cast<int>(sev.motion.y * density);
 
 			screen->ScaleCoordsFromWindow(event.data1, event.data2);
 
@@ -588,8 +601,11 @@ void MessagePump (const SDL_Event &sev)
 	case SDL_EVENT_KEY_UP:
 		if (joykey_stop_conflict > 0 && sev.type == SDL_EVENT_KEY_DOWN) break;
 		if (k_allowfullscreentoggle && sev.type == SDL_EVENT_KEY_DOWN && !sev.key.repeat
-			&& (sev.key.key == SDLK_RETURN || sev.key.key == SDLK_KP_ENTER)
-			&& (SDL_GetModState() & SDL_KMOD_ALT))
+			&& (((sev.key.key == SDLK_RETURN || sev.key.key == SDLK_KP_ENTER) && (SDL_GetModState() & SDL_KMOD_ALT))
+#ifdef __APPLE__
+				|| (sev.key.key == SDLK_F && (SDL_GetModState() & SDL_KMOD_GUI))
+#endif
+			))
 		{
 			ToggleFullscreen = !ToggleFullscreen;
 			break;

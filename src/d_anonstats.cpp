@@ -31,21 +31,17 @@ void D_ConfirmSendStats()
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winsock2.h>
-#include <SDL3/SDL.h>
 extern const char* sys_ostype;
 #else
 extern FString sys_ostype;
-#ifdef __APPLE__
-#include <CoreFoundation/CoreFoundation.h>
-#else // !__APPLE__
-#include <SDL3/SDL.h>
-#endif // __APPLE__
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <netinet/in.h>
 #include <netdb.h>
 #include <unistd.h>
 #endif
+
+#include <SDL3/SDL.h>
 
 #include <thread>
 #include "c_cvars.h"
@@ -389,19 +385,6 @@ void D_ConfirmSendStats()
 
 	UCVarValue enabled = { 0 };
 
-#ifdef __APPLE__
-	const CFStringRef messageString = CFStringCreateWithCStringNoCopy(kCFAllocatorDefault, MESSAGE_TEXT, kCFStringEncodingASCII, kCFAllocatorNull);
-	const CFStringRef titleString = CFStringCreateWithCStringNoCopy(kCFAllocatorDefault, TITLE_TEXT, kCFStringEncodingASCII, kCFAllocatorNull);
-	if (messageString != nullptr && titleString != nullptr)
-	{
-		CFOptionFlags response;
-		const SInt32 result = CFUserNotificationDisplayAlert(0, kCFUserNotificationNoteAlertLevel, nullptr, nullptr, nullptr,
-			titleString, messageString, CFSTR("Yes"), CFSTR("No"), nullptr, &response);
-		enabled.Int = result == 0 && (response & 3) == kCFUserNotificationDefaultResponse;
-		CFRelease(titleString);
-		CFRelease(messageString);
-	}
-#else // !__APPLE__
 	const SDL_MessageBoxButtonData buttons[] =
 	{
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Yes" },
@@ -419,7 +402,6 @@ void D_ConfirmSendStats()
 	};
 	int buttonid;
 	enabled.Int = SDL_ShowMessageBox(&messageboxdata, &buttonid) && buttonid == 0;
-#endif // _WIN32
 
 	anonstats_enabled411->ForceSet(enabled, CVAR_Int);
 }

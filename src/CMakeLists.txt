@@ -22,10 +22,6 @@ if( COMPILER_ID STREQUAL "GNU" )
 	endif()
 endif()
 
-if( APPLE )
-		option( OSX_COCOA_BACKEND "Use native Cocoa backend instead of SDL" ON )
-endif()
-
 option( ZDOOM_ENABLE_SWR "Enable software renderer" ON )
 if( NOT ZDOOM_ENABLE_SWR )
 	add_definitions( -DNO_SWRENDERER )
@@ -77,10 +73,8 @@ else()
 	endif()
 endif()
 
-if( NOT APPLE OR NOT OSX_COCOA_BACKEND )
-	find_package( SDL3 REQUIRED CONFIG COMPONENTS SDL3 )
-	list( APPEND PROJECT_LIBRARIES SDL3::SDL3 )
-endif()
+find_package( SDL3 REQUIRED CONFIG COMPONENTS SDL3 )
+list( APPEND PROJECT_LIBRARIES SDL3::SDL3 )
 
 if( NOT NO_OPENAL )
 	if ( "vcpkg-openal-soft" IN_LIST VCPKG_MANIFEST_FEATURES )
@@ -354,29 +348,21 @@ set( PLAT_SDL_SOURCES
 	common/platform/sdl/i_joystick.cpp
 	common/platform/sdl/sdlglvideo.cpp )
 set( PLAT_POSIX_SDL_SOURCES
-	common/platform/posix/unix/crashcatcher.c
 	common/platform/posix/unix/i_main.cpp
 	common/platform/posix/unix/i_system.cpp
 	common/platform/posix/unix/st_start.cpp )
 set( PLAT_UNIX_SOURCES
+	common/platform/posix/unix/crashcatcher.c
 	common/platform/posix/unix/i_specialpaths.cpp )
 set( PLAT_OSX_SOURCES
-	common/platform/posix/osx/iwadpicker_cocoa.mm
 	common/platform/posix/osx/i_specialpaths.mm
+	common/platform/posix/osx/i_system_osx.mm
 	posix/osx/zdoom.icns )
-set( PLAT_COCOA_SOURCES
-	common/platform/posix/cocoa/i_input.mm
-	common/platform/posix/cocoa/i_joystick.cpp
-	common/platform/posix/cocoa/i_main.mm
-	common/platform/posix/cocoa/i_system.mm
-	common/platform/posix/cocoa/i_video.mm
-	common/platform/posix/cocoa/st_console.mm
-	common/platform/posix/cocoa/st_start.mm )
 
 if( WIN32 )
 	set( SYSTEM_SOURCES_DIR common/platform common/platform/win32 common/platform/sdl )
 	set( SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_SDL_SOURCES} )
-	set( OTHER_SYSTEM_SOURCES ${PLAT_POSIX_SOURCES} ${PLAT_POSIX_SDL_SOURCES} ${PLAT_OSX_SOURCES} ${PLAT_COCOA_SOURCES} ${PLAT_UNIX_SOURCES} )
+	set( OTHER_SYSTEM_SOURCES ${PLAT_POSIX_SOURCES} ${PLAT_POSIX_SDL_SOURCES} ${PLAT_OSX_SOURCES} ${PLAT_UNIX_SOURCES} )
 
 	message("apple ${COMPILER_ID} ${CMAKE_CXX_COMPILER_ID}")
 	if( NOT ( COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" ) )
@@ -385,27 +371,17 @@ if( WIN32 )
 		set( SYSTEM_SOURCES ${SYSTEM_SOURCES} win32/zdoom.rc )
 	endif()
 elseif( APPLE )
-	if( OSX_COCOA_BACKEND )
-		set( SYSTEM_SOURCES_DIR common/platform common/platform/posix common/platform/posix/cocoa )
-		set( SYSTEM_SOURCES ${PLAT_COCOA_SOURCES} )
-		set( OTHER_SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_SDL_SOURCES} ${PLAT_POSIX_SDL_SOURCES} ${PLAT_UNIX_SOURCES} )
-	else()
-		set( SYSTEM_SOURCES_DIR common/platform common/platform/posix common/platform/sdl )
-		set( SYSTEM_SOURCES ${PLAT_SDL_SOURCES} ${PLAT_POSIX_SDL_SOURCES} )
-		set( PLAT_OSX_SOURCES ${PLAT_OSX_SOURCES} common/platform/posix/osx/i_system_sdl.mm )
-		set( OTHER_SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_COCOA_SOURCES} ${PLAT_UNIX_SOURCES} )
-	endif()
-
-	set( SYSTEM_SOURCES ${SYSTEM_SOURCES} ${PLAT_POSIX_SOURCES} ${PLAT_OSX_SOURCES} )
+	set( SYSTEM_SOURCES_DIR common/platform common/platform/posix common/platform/sdl )
+	set( SYSTEM_SOURCES ${PLAT_SDL_SOURCES} ${PLAT_POSIX_SDL_SOURCES} ${PLAT_POSIX_SOURCES} ${PLAT_OSX_SOURCES} )
+	set( OTHER_SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_UNIX_SOURCES} )
 
 	set_source_files_properties( posix/osx/zdoom.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources )
-	set_source_files_properties( common/platform/posix/osx/iwadpicker_cocoa.mm PROPERTIES COMPILE_FLAGS -fobjc-exceptions )
 else()
 	option (SYSTEMINSTALL "Set global progdir based on CMake Install Dir" OFF)
 
 	set( SYSTEM_SOURCES_DIR common/platform common/platform/posix common/platform/sdl )
 	set( SYSTEM_SOURCES ${PLAT_POSIX_SOURCES} ${PLAT_SDL_SOURCES} ${PLAT_POSIX_SDL_SOURCES} ${PLAT_UNIX_SOURCES} )
-	set( OTHER_SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_OSX_SOURCES} ${PLAT_COCOA_SOURCES} )
+	set( OTHER_SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_OSX_SOURCES} )
 
 	if ( SYSTEMINSTALL )
 		add_definitions( -DPROGDIR="${CMAKE_INSTALL_PREFIX}/${INSTALL_PK3_PATH}" )
@@ -503,7 +479,6 @@ file( GLOB HEADER_FILES
 	common/filesystem/include/*.h
 	common/filesystem/source/*.h
 	common/platform/*.h
-	common/platform/posix/cocoa/*.h
 	common/platform/sdl/*.h
 	common/platform/win32/*.h
 	common/models/*.h
@@ -1463,11 +1438,7 @@ if( COMPILER_ID STREQUAL "GNU" )
 endif()
 
 if( APPLE )
-	set( LINK_FRAMEWORKS "-framework Cocoa -framework IOKit -framework OpenGL")
-
-	if( HAVE_VULKAN )
-		set( LINK_FRAMEWORKS "${LINK_FRAMEWORKS} -framework QuartzCore" )
-	endif()
+	set( LINK_FRAMEWORKS "-framework Foundation -framework CoreFoundation" )
 
 	set_target_properties(zdoom PROPERTIES
 		LINK_FLAGS "${LINK_FRAMEWORKS}"
@@ -1671,7 +1642,6 @@ source_group("Common/Scripting/Backend" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOU
 source_group("Common/Scripting/Core" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/scripting/core/.+")
 source_group("Common/Scripting/JIT" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/scripting/jit/.+")
 source_group("Common/Scripting/VM" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/scripting/vm/.+")
-source_group("Common/Platforms/Cocoa Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/posix/cocoa/.+")
 source_group("Common/Platforms/OS X Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/posix/osx/.+")
 source_group("Common/Platforms/Unix Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/posix/unix/.+")
 source_group("Common/Platforms/SDL Files" REGULAR_EXPRESSION "^${CMAKE_CURRENT_SOURCE_DIR}/common/platform/sdl/.+")

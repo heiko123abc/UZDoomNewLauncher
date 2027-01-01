@@ -1112,9 +1112,7 @@ OptionMenu VideoModeMenu protected
 		Option "$VIDMNU_RENDERMODE", vid_rendermode,    RenderMode
 	}
 	Option "$VIDMNU_FULLSCREEN",     vid_fullscreen,    YesNo
-	IfOption(Mac) {
-		Option "$VIDMNU_HIDPI",      vid_hidpi,         YesNo
-	}
+	Option "$VIDMNU_HIDPI",          vid_hidpi,         YesNo
 	Option "$VIDMNU_FORCEASPECT",    vid_aspect,        ForceRatios
 	Option "$VIDMNU_CROPASPECT",     vid_cropaspect,    CropAspect
 	Option "$VIDMNU_SCALEMODE",      vid_scalemode,     ScaleModes
@@ -1442,9 +1440,7 @@ OptionMenu "VR3DMenu" protected
 {
 	Title "$GLPREFMNU_VRMODE"
 	Option "$GLMNU_3DMODE",               vr_mode,                VRMode
-	IfOption(Windows, Unix) {
-		Option "$GLPREFMNU_VRQUADSTEREO", vr_enable_quadbuffered, OnOff
-	}
+	Option "$GLPREFMNU_VRQUADSTEREO",     vr_enable_quadbuffered, OnOff
 	Slider "$GLPREFMNU_VRIPD",            vr_ipd,                 0.041, 0.073, 0.001, 3
 	Slider "$GLPREFMNU_VRSCREENDIST",     vr_screendist,          0.2, 10.0, 0.1, 1
 }
@@ -1780,14 +1776,14 @@ OptionMenu "MiscOptions" protected
 {
 	Title "$MISCMNU_TITLE"
 	//Indent 220
-	IfOption(Windows, Unix)
-	{
-		Option "$MISCMNU_MERGEKEYS", 			"k_mergekeys", "OnOff"
-		Option "$MISCMNU_WINFULLSCREENTOGGLE",	"k_allowfullscreentoggle", "OnOff"
-	}
+	Option "$MISCMNU_MERGEKEYS", 			"k_mergekeys", "OnOff"
 	IfOption(Mac)
 	{
 		Option "$MISCMNU_MACFULLSCREENTOGGLE",	"k_allowfullscreentoggle", "OnOff"
+	}
+	else
+	{
+		Option "$MISCMNU_WINFULLSCREENTOGGLE",	"k_allowfullscreentoggle", "OnOff"
 	}
 	Option "$MISCMNU_QUERYIWAD",				"queryiwad", "OnOff"
 	StaticText " "

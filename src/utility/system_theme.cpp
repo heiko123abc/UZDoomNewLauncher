@@ -11,23 +11,21 @@
 **
 **---------------------------------------------------------------------------
 **
-** On Windows:
-** - Reads registry
-** On Linux:
-** - Queries the org.freedesktop.portal.Settings interface
-** On MacOS:
-** - Unimplemented
 ** On Haiku:
 ** - Unimplemented
 */
 
 // HEADER FILES ------------------------------------------------------------
 
-#include <memory>
+#include <SDL3/SDL.h>
+
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #elif defined(__linux__)
 #include <array>
+#include <cstdio>
+#include <memory>
 #include <string>
 #elif defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
@@ -102,16 +100,22 @@ InterfaceTheme GetSystemTheme()
 {
 	InterfaceTheme result = Default;
 
-#ifdef _WIN32
-
-	DWORD use_light = -1;
-	DWORD cb_data = sizeof(use_light);
-	if (ERROR_SUCCESS == RegGetValueW( HKEY_CURRENT_USER,
-		L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-		L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &use_light, &cb_data))
+	SDL_SystemTheme sdlTheme = SDL_GetSystemTheme();
+	if (sdlTheme == SDL_SYSTEM_THEME_UNKNOWN && !SDL_WasInit(SDL_INIT_VIDEO))
 	{
-		result = use_light == 0? Dark: Light;
+		if (SDL_InitSubSystem(SDL_INIT_VIDEO))
+		{
+			sdlTheme = SDL_GetSystemTheme();
+			SDL_QuitSubSystem(SDL_INIT_VIDEO);
+		}
 	}
+
+	if (sdlTheme == SDL_SYSTEM_THEME_DARK)
+		result = Dark;
+	else if (sdlTheme == SDL_SYSTEM_THEME_LIGHT)
+		result = Light;
+
+#ifdef _WIN32
 
 	HIGHCONTRASTW hc = {0};
 	hc.cbSize = sizeof(HIGHCONTRASTW);
@@ -122,10 +126,6 @@ InterfaceTheme GetSystemTheme()
 	}
 
 #elif defined(__linux__)
-
-	auto color = gdbus_read("color-scheme");
-	if      (color.find("uint32 1") != std::string::npos) result = Dark;
-	else if (color.find("uint32 2") != std::string::npos) result = Light;
 
 	auto contrast = gdbus_read("contrast");
 	if (contrast.find("uint32 1") != std::string::npos) result = static_cast<InterfaceTheme>(result | HighContrast);
@@ -142,11 +142,6 @@ InterfaceTheme GetSystemTheme()
 		}
 		return res;
 	};
-
-	if (test.template operator()<CFStringRef>(CFStringGetTypeID(),
-		CFPreferencesCopyAppValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication),
-		[](CFStringRef r) { return CFStringCompare(r, CFSTR("Dark"), 0) == kCFCompareEqualTo; }
-	)) result = Dark;
 
 	if (test.template operator()<CFBooleanRef>(CFBooleanGetTypeID(),
 		CFPreferencesCopyValue(CFSTR("increaseContrast"), CFSTR("com.apple.universalaccess"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost),

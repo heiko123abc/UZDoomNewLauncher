@@ -1029,7 +1029,7 @@ protected:
 		current_download = dlnow;
 		total_download = dltotal;
 		progress_lock.unlock();
-		ProgressPopup::Update();	//FIXME is this thread-safe on SDL2?
+		ProgressPopup::Update();	//FIXME is this thread-safe on SDL3?
 									// (not much of a concern for now, since on windows it just
 									// calls InvalidateRect, which _is_ thread-safe, but will need
 									// looking into once the updater is made cross-platform)

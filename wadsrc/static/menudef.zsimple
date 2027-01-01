@@ -55,10 +55,7 @@ OptionMenu VideoOptionsSimple protected
 	}
 	Option "$VIDMNU_FULLSCREEN",		"vid_fullscreen", "YesNo"
 	Submenu "$DSPLYMNU_IMAGEADJUST",	"ImageAdjustMenu"
-	IfOption(Mac)
-	{
-		Option "$VIDMNU_HIDPI",			"vid_hidpi", "YesNo"
-	}
+	Option "$VIDMNU_HIDPI",			"vid_hidpi", "YesNo"
 
 	StaticText " "
 	Option "$DSPLYMNU_DRAWFUZZ",				"r_drawfuzz", "Fuzziness"

@@ -40,6 +40,7 @@
 #endif
 
 #include "c_console.h"
+#include "c_cvars.h"
 #include "cmdlib.h"
 #include "engineerrors.h"
 #include "i_interface.h"
@@ -128,10 +129,27 @@ FArgs *Args;
 
 
 #if !defined (__APPLE__)
+static int cc_argc;
+static char **cc_argv;
+
 static int GetCrashInfo (char *buffer, char *end)
 {
 	if (sysCallbacks.CrashInfo) sysCallbacks.CrashInfo(buffer, end - buffer, "\n");
 	return strlen(buffer);
+}
+
+CUSTOM_CVAR(Bool, disablecrashlog, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
+{
+	int s[4] = { SIGSEGV, SIGILL, SIGFPE, SIGBUS };
+	if (*self)
+	{
+		for (int sig : s)
+			signal(sig, SIG_DFL);
+	}
+	else if (cc_argv != nullptr)
+	{
+		cc_install_handlers(cc_argc, cc_argv, 4, s, GAMENAMELOWERCASE "-crash.log", GetCrashInfo);
+	}
 }
 #endif
 
@@ -196,6 +214,8 @@ int main (int argc, char **argv)
 {
 #if !defined (__APPLE__)
 	{
+		cc_argc = argc;
+		cc_argv = argv;
 		int s[4] = { SIGSEGV, SIGILL, SIGFPE, SIGBUS };
 		cc_install_handlers(argc, argv, 4, s, GAMENAMELOWERCASE "-crash.log", GetCrashInfo);
 	}

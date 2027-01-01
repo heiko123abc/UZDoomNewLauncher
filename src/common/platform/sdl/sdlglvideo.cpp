@@ -101,20 +101,7 @@ CUSTOM_CVAR(Bool, gl_control_tear, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 	vid_vsync->Callback();
 }
 
-CUSTOM_CVAR(String, vid_sdl_render_driver, "", CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINITCALL)
-{
-	Printf("This won't take effect until " GAMENAME " is restarted.\n");
-}
-
-CCMD(vid_list_sdl_render_drivers)
-{
-	for (int i = 0; i < SDL_GetNumRenderDrivers(); ++i)
-	{
-		const char *name = SDL_GetRenderDriver(i);
-		if (name != nullptr)
-			Printf("%s\n", name);
-	}
-}
+DEPR_CVAR(String, vid_sdl_render_driver, "", "Removed unused SDL 2D render driver option");
 
 #ifdef _WIN32
 extern void I_ApplyWin32WindowTheme(void *hwnd, bool dark);
@@ -127,7 +114,6 @@ namespace Priv
 {
 	SDL_Window *window;
 	bool vulkanEnabled;
-	bool softpolyEnabled;
 	bool pendingWindowResize;
 	int numberOfDisplays;
 	SDL_DisplayID* displays = nullptr;
@@ -227,12 +213,7 @@ namespace Priv
 		FString caption;
 		caption.Format(GAMENAME " %s (%s)", GetVersionString(), GetGitTime());
 
-		const SDL_WindowFlags hidpiFlag =
-#ifdef __APPLE__
-			vid_hidpi ? SDL_WINDOW_HIGH_PIXEL_DENSITY : 0;
-#else
-			0;
-#endif
+		const SDL_WindowFlags hidpiFlag = vid_hidpi ? SDL_WINDOW_HIGH_PIXEL_DENSITY : 0;
 		const SDL_WindowFlags windowFlags = ((!startFullscreen && !resetPos && win_maximized) ? SDL_WINDOW_MAXIMIZED : 0) | SDL_WINDOW_RESIZABLE | hidpiFlag | extraFlags;
 		SDL_PropertiesID props = SDL_CreateProperties();
 		SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, caption.GetChars());
